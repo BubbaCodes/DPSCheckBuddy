@@ -17,7 +17,8 @@ limitations below before using its results.
 
 ## Using the window
 
-The **Encounter** section shows the current meter and reset button. Open
+The **Encounter** section shows the current meter and reset button. Entries are
+numbered in damage order; your own row is highlighted and marked **(You)**. Open
 **Settings** to change pet tracking or background opacity, then collapse it to
 leave the encounter visible. **Tracking details** contains source status and
 measurement notes; important warnings remain visible when it is collapsed.

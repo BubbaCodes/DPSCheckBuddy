@@ -203,11 +203,13 @@ public sealed unsafe class Plugin : IDalamudPlugin
             _ => "Tracking paused until the current territory is known.",
         };
         window.Dropped = Volatile.Read(ref dropped);
+        var localPlayer = Objects.LocalPlayer;
+        window.LocalPlayerEntityId = localPlayer?.EntityId;
         if (pending.IsEmpty)
             return;
         var names = new Dictionary<uint, string>();
-        if (Objects.LocalPlayer is { } player)
-            names[player.EntityId] = player.Name.TextValue;
+        if (localPlayer != null)
+            names[localPlayer.EntityId] = localPlayer.Name.TextValue;
         foreach (var member in Party)
             names[member.EntityId] = member.Name.TextValue;
         if (Party.IsAlliance)
@@ -270,6 +272,7 @@ internal sealed class MeterWindow : Window
     public bool SourceAvailable { get; set; }
     public bool PeriodicAvailable { get; set; }
     public CaptureMode CurrentMode { get; set; } = CaptureMode.Unknown;
+    public uint? LocalPlayerEntityId { get; set; }
     public int Dropped { get; set; }
     private readonly Configuration config;
     private readonly Action save;
@@ -338,11 +341,17 @@ internal sealed class MeterWindow : Window
             ImGui.TableSetupColumn("Healing");
             ImGui.TableSetupColumn("HPS");
             ImGui.TableHeadersRow();
+            var rank = 0;
             foreach (var entry in Meter.Entries)
             {
                 ImGui.TableNextRow();
+                var isLocalPlayer = LocalPlayerEntityId == entry.Actor;
+                if (isLocalPlayer)
+                    ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0,
+                        ImGui.ColorConvertFloat4ToU32(new Vector4(0.2f, 0.5f, 0.85f, 0.3f)));
                 ImGui.TableNextColumn();
-                ImGui.TextUnformatted(entry.Name);
+                var name = $"{++rank}. {entry.Name}";
+                ImGui.TextUnformatted(isLocalPlayer ? $"{name} (You)" : name);
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted($"{entry.Damage:N0}");
                 ImGui.TableNextColumn();
