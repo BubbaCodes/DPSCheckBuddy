@@ -1,82 +1,49 @@
 # DPS Check Buddy
 
-An early standalone Dalamud combat meter. It does not require ACT and keeps
-combat data on your computer. Open or close it with `/dpsbuddy`.
+DPS Check Buddy is a Dalamud plugin that shows damage and healing for you, your party, and your alliance in PvE content. It runs entirely inside the game, with no ACT required.
 
-## Install in Dalamud
+> **Early prototype:** it has not been validated in a live game yet, and totals are incomplete. Do not treat them as equal to ACT or FF Logs.
 
-1. Open Dalamud Settings and find **Custom Plugin Repositories** under
-   **Experimental**.
-2. Add `https://raw.githubusercontent.com/BubbaCodes/DPSCheckBuddy/main/repo.json`
-   and save your settings.
-3. Open the plugin installer, find **DPS Check Buddy**, and install it. Use
-   `/dpsbuddy` to open the window.
+## Install in-game
 
-This is an early prototype and has not been validated in-game. Review the
-limitations below before using its results.
+1. In-game, enter `/xlsettings` and open the **Experimental** tab.
+2. Under **Custom Plugin Repositories**, paste this URL into an empty row:
+   `https://raw.githubusercontent.com/BubbaCodes/DPSCheckBuddy/main/repo.json`
+3. Click **+**, enable the repository, then click **Save and Close**.
+4. Enter `/xlplugins`, search for **DPS Check Buddy**, and click **Install**.
+5. Enter `/dpsbuddy` to open or close the window.
 
 ## Using the window
 
-The **Encounter** section shows the current meter and reset button. Entries are
-numbered in damage order, with a class/job icon when available; your own row is
-highlighted and marked **(You)**. Open **Settings** to change pet tracking,
-background opacity, or your row's highlight color and transparency, then
-collapse it to leave the encounter visible. **Saved encounters** lets you
-expand past encounter summaries. **Tracking details** contains source status and
-measurement notes; important warnings remain visible when it is collapsed.
+- **Encounter** shows the current fight: rank, class/job icon, name, damage, DPS, healing, and HPS. Your own row is highlighted and marked **(You)**. **Reset encounter** clears it.
+- **Settings** lets you turn pet tracking on or off (off by default), change the background opacity (transparent by default), and pick your row's highlight color. Collapse it to leave only the encounter visible.
+- **Saved encounters** lists your latest 50 encounters. Expand one to see its summary.
+- **Tracking details** shows data source status and measurement notes. Important warnings stay visible when it is collapsed.
 
-## Local development testing
+## What it tracks
 
-Build the project with the Dalamud development assemblies installed. In Dalamud Settings >
-Experimental > Dev Plugin Locations, add the full path to
-`bin\Release\DPSCheckBuddy.dll`, then enable it in the plugin installer.
-Use `/dpsbuddy` to open the window.
+- PvE content, including solo play, dungeons, trials, raids, alliance raids, and open-world fights. PvP, including the Wolves' Den, is paused.
+- You, your party, and your alliance. Players outside them are not tracked.
+- Direct damage and healing, plus damage-over-time and healing-over-time ticks that the game attributes to a player.
+- Pets only when **Include pets** is on and their owner is in your party or alliance. Changing it affects future events only; reset the encounter to start fresh.
 
-## What it measures
+A new encounter starts after 15 seconds without a recorded event. DPS and HPS use the time between the first and last recorded event, with a one-second minimum. A zone change clears the current encounter.
 
-The meter is intended for PvE, including solo play, dungeons, trials, raids,
-alliance content and open-world encounters. The window shows damage, DPS,
-healing and HPS for you, current party members, and alliance members exposed by
-Dalamud. It includes direct effects and individually attributed damage-over-time
-(DoT) and healing-over-time (HoT) ticks. Healing is the raw amount, including
-overhealing; healing is only recorded while in combat. Players outside your
-party or alliance are not individually tracked.
+## Saved encounters and privacy
 
-Tracking is disabled in PvP territories, including the Wolves' Den, and while
-the territory is unknown. A zone change clears the current encounter and
-discards events queued in the previous zone. The window shows when tracking is
-paused.
+Encounters are saved automatically when they end, are reset, the zone changes, or the plugin unloads. Only the latest 50 are kept.
 
-The game may combine multiple periodic effects without identifying their sources.
-During an active encounter, combined ticks appear in a separate **Unattributed
-ticks** row rather than being assigned to a player. Combined damage may include
-other nearby players, so it is not necessarily party or alliance damage. Combined
-healing is shown only for party or alliance targets. Ticks alone do not start an
-encounter.
+Saved summaries include player names, jobs, damage, healing, and unattributed totals. They are stored in `encounter-history.json` in the plugin's configuration folder, and the plugin does not upload them. If saving fails, the window shows an error. A damaged history file is kept rather than overwritten.
 
-**Include pets** is off by default. When enabled, future events from pets with a
-known party or alliance owner appear on separate rows. Changing it does not recalculate
-existing rows; reset the encounter to start fresh. The background is transparent
-by default; use **Background opacity** to change it.
+## Known limitations
 
-After 15 seconds without a recorded event, the next attributed event starts a new
-encounter; **Reset encounter** clears it manually. DPS and HPS use the time
-between the first and last recorded event, with a one-second minimum.
+- The game can combine several periodic effects without naming their sources. Those ticks appear in a separate **Unattributed ticks** row and may include nearby players outside your group.
+- Healing includes overheal, and shields are not counted.
+- Hits that never resolve may still be counted, and a long gap in a fight can split it into two encounters.
+- A game patch may break the game data hooks. If that happens, the window shows an error and the details are in `/xllog`.
 
-The latest 50 encounters are automatically saved locally when they end, are
-reset, the zone changes, or the plugin unloads. Saved summaries include player
-names, jobs, damage, healing, and unattributed totals, not a detailed event log.
-They are stored in `encounter-history.json` in the plugin's configuration
-directory and are not uploaded by the plugin. Storage errors appear in the
-window; a corrupt history file is preserved rather than overwritten.
+Be considerate of other players and follow the game's rules. Do not use damage data to harass anyone.
 
-**Early prototype:** some sources and attribution are missing. Totals are
-incomplete and must not be compared as equivalent to ACT or FF Logs. Action
-effects are not paired with damage resolution, so ghosted hits may be counted.
-Unlike FF Logs' effective healing view, this meter includes overheal and does
-not count shields. Encounter gaps can split fights, including during downtime.
-It has not yet been validated in-game. The game data hooks may need updating
-after a game patch; errors in the window indicate when a source could not start.
+## Developing
 
-Be considerate of other players and follow game rules. Do not use damage data
-to harass anyone.
+Build with the Dalamud development assemblies installed. In `/xlsettings` > **Experimental** > **Dev Plugin Locations**, add the full path to `bin\Release\DPSCheckBuddy.dll`, then enable it in `/xlplugins`.
