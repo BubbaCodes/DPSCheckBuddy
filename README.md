@@ -1,5 +1,7 @@
 # DPS Check Buddy
 
+![DPS Check Buddy plugin icon](icon.png)
+
 DPS Check Buddy is a Dalamud plugin that shows damage and healing for you, your party, and your alliance in PvE content. It runs entirely inside the game, with no ACT required.
 
 > **Early prototype:** it has not been validated in a live game yet, and totals are incomplete. Do not treat them as equal to ACT or FF Logs.

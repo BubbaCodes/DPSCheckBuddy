@@ -6,6 +6,7 @@
     "Punchline": "A local, standalone PvE combat meter.",
     "InternalName": "DPSCheckBuddy",
     "AssemblyVersion": "0.1.3.0",
+    "IconUrl": "https://raw.githubusercontent.com/BubbaCodes/DPSCheckBuddy/main/icon.png",
     "RepoUrl": "https://github.com/BubbaCodes/DPSCheckBuddy",
     "ApplicableVersion": "any",
     "Tags": ["combat", "dps", "utility"],
