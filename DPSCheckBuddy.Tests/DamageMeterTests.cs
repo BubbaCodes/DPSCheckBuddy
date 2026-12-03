@@ -68,4 +68,17 @@ public class DamageMeterTests
         Assert.Equal(0, meter.UnattributedDamage);
         Assert.Equal(0, meter.UnattributedHealing);
     }
+
+    [Fact]
+    public void UpdatesJobMetadataWithoutLosingItWhenUnavailable()
+    {
+        var meter = new DamageMeter();
+        meter.Add(1, "First", 100, 0, 0, 19, "PLD");
+        meter.Add(1, "First", 50, 0, 1);
+        Assert.Equal(19u, meter.Entries.Single().JobId);
+        Assert.Equal("PLD", meter.Entries.Single().JobAbbreviation);
+        meter.Add(1, "First", 50, 0, 2, 21, "WAR");
+        Assert.Equal(21u, meter.Entries.Single().JobId);
+        Assert.Equal("WAR", meter.Entries.Single().JobAbbreviation);
+    }
 }

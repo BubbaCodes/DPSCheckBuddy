@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using Dalamud.Configuration;
 
 namespace DPSCheckBuddy;
@@ -9,4 +10,5 @@ public sealed class Configuration : IPluginConfiguration
     public int Version { get; set; } = 1;
     public bool IncludePets { get; set; }
     public float BackgroundOpacity { get; set; }
+    public Vector4 HighlightColor { get; set; } = new(0.2f, 0.5f, 0.85f, 0.3f);
 }

@@ -1,7 +1,7 @@
 # DPS Check Buddy
 
 An early standalone Dalamud combat meter. It does not require ACT and keeps
-combat data in memory on your computer. Open or close it with `/dpsbuddy`.
+combat data on your computer. Open or close it with `/dpsbuddy`.
 
 ## Install in Dalamud
 
@@ -18,9 +18,11 @@ limitations below before using its results.
 ## Using the window
 
 The **Encounter** section shows the current meter and reset button. Entries are
-numbered in damage order; your own row is highlighted and marked **(You)**. Open
-**Settings** to change pet tracking or background opacity, then collapse it to
-leave the encounter visible. **Tracking details** contains source status and
+numbered in damage order, with a class/job icon when available; your own row is
+highlighted and marked **(You)**. Open **Settings** to change pet tracking,
+background opacity, or your row's highlight color and transparency, then
+collapse it to leave the encounter visible. **Saved encounters** lets you
+expand past encounter summaries. **Tracking details** contains source status and
 measurement notes; important warnings remain visible when it is collapsed.
 
 ## Local development testing
@@ -60,6 +62,13 @@ by default; use **Background opacity** to change it.
 After 15 seconds without a recorded event, the next attributed event starts a new
 encounter; **Reset encounter** clears it manually. DPS and HPS use the time
 between the first and last recorded event, with a one-second minimum.
+
+The latest 50 encounters are automatically saved locally when they end, are
+reset, the zone changes, or the plugin unloads. Saved summaries include player
+names, jobs, damage, healing, and unattributed totals, not a detailed event log.
+They are stored in `encounter-history.json` in the plugin's configuration
+directory and are not uploaded by the plugin. Storage errors appear in the
+window; a corrupt history file is preserved rather than overwritten.
 
 **Early prototype:** some sources and attribution are missing. Totals are
 incomplete and must not be compared as equivalent to ACT or FF Logs. Action

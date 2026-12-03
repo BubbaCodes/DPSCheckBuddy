@@ -14,10 +14,12 @@ internal sealed class DamageMeter
     public bool Active(double now) => started.HasValue && now - last < EncounterGapSeconds;
     public double Duration => started.HasValue ? Math.Max(1, last - started.Value) : 0;
     public IEnumerable<Entry> Entries => entries.Values.OrderByDescending(e => e.Damage);
+    public bool HasEntries => entries.Count > 0;
     public long UnattributedDamage { get; private set; }
     public long UnattributedHealing { get; private set; }
 
-    public void Add(uint actor, string name, long damage, long healing, double at)
+    public void Add(uint actor, string name, long damage, long healing, double at,
+        uint jobId = 0, string jobAbbreviation = "")
     {
         if (damage <= 0 && healing <= 0)
             return;
@@ -30,6 +32,11 @@ internal sealed class DamageMeter
         if (!entries.TryGetValue(actor, out var entry))
             entries.Add(actor, entry = new Entry(actor, name));
         entry.Name = name;
+        if (jobId != 0)
+        {
+            entry.JobId = jobId;
+            entry.JobAbbreviation = jobAbbreviation;
+        }
         entry.Damage += damage;
         entry.Healing += healing;
     }
@@ -56,6 +63,8 @@ internal sealed class DamageMeter
     {
         public uint Actor { get; } = actor;
         public string Name { get; set; } = name;
+        public uint JobId { get; set; }
+        public string JobAbbreviation { get; set; } = "";
         public long Damage { get; set; }
         public long Healing { get; set; }
     }

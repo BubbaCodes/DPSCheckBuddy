@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Numerics;
 using System.Threading;
 using Dalamud.Bindings.ImGui;
@@ -10,6 +11,7 @@ using Dalamud.Game.ClientState;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Hooking;
+using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
@@ -17,6 +19,7 @@ using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using FFXIVClientStructs.FFXIV.Client.Network;
+using Lumina.Excel;
 
 namespace DPSCheckBuddy;
 
@@ -30,7 +33,8 @@ public sealed unsafe class Plugin : IDalamudPlugin
     [PluginService] private static IPartyList Party { get; set; } = null!;
     [PluginService] private static ICondition Condition { get; set; } = null!;
     [PluginService] private static IClientState ClientState { get; set; } = null!;
-    [PluginService] private static IPluginLog Log { get; set; } = null!;
+    [PluginService] internal static ITextureProvider Textures { get; private set; } = null!;
+    [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     private delegate void ReceiveDelegate(uint caster, Character* character, Vector3* position,
         ActionEffectHandler.Header* header, ActionEffectHandler.TargetEffects* effects, GameObjectId* targets);
@@ -50,7 +54,9 @@ public sealed unsafe class Plugin : IDalamudPlugin
     public Plugin()
     {
         config = Interface.GetPluginConfig() as Configuration ?? new Configuration();
-        window = new MeterWindow(config, () => Interface.SavePluginConfig(config));
+        var history = new EncounterHistory(Path.Combine(Interface.GetPluginConfigDirectory(), "encounter-history.json"),
+            ex => Log.Error(ex, "Encounter history I/O failed"));
+        window = new MeterWindow(config, () => Interface.SavePluginConfig(config), history);
         windows.AddWindow(window);
         ClientState.ZoneInit += OnZoneInit;
         ClientState.Login += OnLogin;
@@ -193,7 +199,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
         if (displayedGeneration != token)
         {
             displayedGeneration = token;
-            window.Meter.Reset();
+            window.ResetEncounter();
         }
         window.CurrentMode = CaptureGate.Mode(token);
         window.CaptureStatus = window.CurrentMode switch
@@ -206,19 +212,22 @@ public sealed unsafe class Plugin : IDalamudPlugin
         var localPlayer = Objects.LocalPlayer;
         window.LocalPlayerEntityId = localPlayer?.EntityId;
         if (pending.IsEmpty)
+        {
+            window.SaveIfExpired(Now());
             return;
-        var names = new Dictionary<uint, string>();
+        }
+        var players = new Dictionary<uint, PlayerDetails>();
         if (localPlayer != null)
-            names[localPlayer.EntityId] = localPlayer.Name.TextValue;
+            players[localPlayer.EntityId] = GetPlayerDetails(localPlayer.Name.TextValue, localPlayer.ClassJob);
         foreach (var member in Party)
-            names[member.EntityId] = member.Name.TextValue;
+            players[member.EntityId] = GetPlayerDetails(member.Name.TextValue, member.ClassJob);
         if (Party.IsAlliance)
         {
             for (var i = 0; i < 20; i++)
             {
                 var member = Party.CreateAllianceMemberReference(Party.GetAllianceMemberAddress(i));
                 if (member != null && member.EntityId != 0 && member.EntityId != 0xE0000000)
-                    names[member.EntityId] = member.Name.TextValue;
+                    players[member.EntityId] = GetPlayerDetails(member.Name.TextValue, member.ClassJob);
             }
         }
 
@@ -230,19 +239,26 @@ public sealed unsafe class Plugin : IDalamudPlugin
             if (item.Combined)
             {
                 if (Condition[ConditionFlag.InCombat] &&
-                    (item.Damage > 0 || names.ContainsKey(item.Target)))
-                    window.Meter.AddUnattributed(item.Damage, item.Healing, item.At);
+                    (item.Damage > 0 || players.ContainsKey(item.Target)))
+                    window.Recorder.RecordUnattributed(item.Damage, item.Healing, item.At);
                 continue;
             }
-            if (names.TryGetValue(item.Actor, out var name))
-                window.Meter.Add(item.Actor, name, item.Damage,
-                    Condition[ConditionFlag.InCombat] ? item.Healing : 0, item.At);
+            if (players.TryGetValue(item.Actor, out var player))
+                window.Recorder.Record(item.Actor, player.Name, item.Damage,
+                    Condition[ConditionFlag.InCombat] ? item.Healing : 0, item.At,
+                    player.JobId, player.JobAbbreviation);
             else if (config.IncludePets && Objects.SearchByEntityId(item.Actor) is IBattleNpc pet &&
-                     names.TryGetValue(pet.OwnerId, out var owner))
-                window.Meter.Add(item.Actor, $"{pet.Name.TextValue} ({owner})", item.Damage,
+                     players.TryGetValue(pet.OwnerId, out var owner))
+                window.Recorder.Record(item.Actor, $"{pet.Name.TextValue} ({owner.Name})", item.Damage,
                     Condition[ConditionFlag.InCombat] ? item.Healing : 0, item.At);
         }
+        window.SaveIfExpired(Now());
     }
+
+    private static PlayerDetails GetPlayerDetails(string name, RowRef<Lumina.Excel.Sheets.ClassJob> job) =>
+        job.IsValid
+            ? new PlayerDetails(name, job.RowId, job.Value.Abbreviation.ToString())
+            : new PlayerDetails(name, 0, "");
 
     public void Dispose()
     {
@@ -255,17 +271,21 @@ public sealed unsafe class Plugin : IDalamudPlugin
         ClientState.Logout -= OnLogout;
         ClientState.EnterPvP -= OnEnterPvp;
         Commands.RemoveHandler("/dpsbuddy");
+        window.Recorder.SaveCurrent();
+        window.SaveHistory();
         hook?.Dispose();
         periodicHook?.Dispose();
         windows.RemoveAllWindows();
     }
 
     private readonly record struct CombatEvent(uint Actor, uint Target, long Damage, long Healing, bool Combined, double At, int CaptureToken);
+    private readonly record struct PlayerDetails(string Name, uint JobId, string JobAbbreviation);
 }
 
 internal sealed class MeterWindow : Window
 {
-    public DamageMeter Meter { get; } = new();
+    public EncounterRecorder Recorder { get; }
+    public DamageMeter Meter => Recorder.Meter;
     public string SourceStatus { get; set; } = "Initializing combat data source...";
     public string PeriodicStatus { get; set; } = "Initializing periodic effect source...";
     public string CaptureStatus { get; set; } = "Waiting for territory information.";
@@ -276,16 +296,24 @@ internal sealed class MeterWindow : Window
     public int Dropped { get; set; }
     private readonly Configuration config;
     private readonly Action save;
+    private readonly EncounterHistory history;
+    private readonly HashSet<uint> reportedIconFailures = new();
 
-    public MeterWindow(Configuration config, Action save) : base("DPS Check Buddy###DPSCheckBuddy")
+    public MeterWindow(Configuration config, Action save, EncounterHistory history) : base("DPS Check Buddy###DPSCheckBuddy")
     {
         this.config = config;
         this.save = save;
+        this.history = history;
+        Recorder = new EncounterRecorder(history);
         Size = new Vector2(660, 360);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
     public override void PreDraw() => ImGui.SetNextWindowBgAlpha(Math.Clamp(config.BackgroundOpacity, 0f, 1f));
+
+    public void SaveIfExpired(double now) => Recorder.SaveIfExpired(now);
+    public void ResetEncounter() => Recorder.Reset();
+    public void SaveHistory() => history.Save();
 
     public override void Draw()
     {
@@ -297,6 +325,8 @@ internal sealed class MeterWindow : Window
             ImGui.TextWrapped(CaptureStatus);
         if (Dropped > 0)
             ImGui.TextWrapped($"Warning: {Dropped} combat events were dropped; totals may be incomplete.");
+        if (history.Error != null)
+            ImGui.TextWrapped(history.Error);
 
         if (ImGui.CollapsingHeader("Encounter", ImGuiTreeNodeFlags.DefaultOpen))
             DrawEncounter();
@@ -314,7 +344,15 @@ internal sealed class MeterWindow : Window
                 config.BackgroundOpacity = opacity;
             if (ImGui.IsItemDeactivatedAfterEdit())
                 save();
+            var highlight = config.HighlightColor;
+            if (ImGui.ColorEdit4("Your row highlight", ref highlight, ImGuiColorEditFlags.AlphaBar))
+                config.HighlightColor = highlight;
+            if (ImGui.IsItemDeactivatedAfterEdit())
+                save();
         }
+
+        if (ImGui.CollapsingHeader("Saved encounters"))
+            DrawHistory();
 
         if (ImGui.CollapsingHeader("Tracking details"))
         {
@@ -332,7 +370,7 @@ internal sealed class MeterWindow : Window
         ImGui.TextUnformatted(Meter.Active(now) ? "Encounter: active" : "Encounter: ended / waiting");
         ImGui.TextUnformatted($"Duration: {Meter.Duration:F1}s (first to last recorded event)");
         if (ImGui.Button("Reset encounter"))
-            Meter.Reset();
+            ResetEncounter();
         if (ImGui.BeginTable("damage", 5, ImGuiTableFlags.BordersInnerV))
         {
             ImGui.TableSetupColumn("Player");
@@ -348,10 +386,16 @@ internal sealed class MeterWindow : Window
                 var isLocalPlayer = LocalPlayerEntityId == entry.Actor;
                 if (isLocalPlayer)
                     ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0,
-                        ImGui.ColorConvertFloat4ToU32(new Vector4(0.2f, 0.5f, 0.85f, 0.3f)));
+                        ImGui.ColorConvertFloat4ToU32(Vector4.Clamp(config.HighlightColor, Vector4.Zero, Vector4.One)));
                 ImGui.TableNextColumn();
-                var name = $"{++rank}. {entry.Name}";
-                ImGui.TextUnformatted(isLocalPlayer ? $"{name} (You)" : name);
+                ImGui.TextUnformatted($"{++rank}.");
+                ImGui.SameLine();
+                if (entry.JobId != 0)
+                {
+                    DrawJobIcon(entry);
+                    ImGui.SameLine();
+                }
+                ImGui.TextUnformatted(isLocalPlayer ? $"{entry.Name} (You)" : entry.Name);
                 ImGui.TableNextColumn();
                 ImGui.TextUnformatted($"{entry.Damage:N0}");
                 ImGui.TableNextColumn();
@@ -377,5 +421,52 @@ internal sealed class MeterWindow : Window
             }
             ImGui.EndTable();
         }
+    }
+
+    private void DrawHistory()
+    {
+        ImGui.TextWrapped("The latest 50 encounters are saved locally when they end, are reset, or the zone changes.");
+        if (history.IsDirty && history.CanSave && ImGui.Button("Retry saving history"))
+            history.Save();
+        if (history.Encounters.Count == 0)
+            ImGui.TextUnformatted("No saved encounters yet.");
+        for (var i = 0; i < history.Encounters.Count; i++)
+        {
+            var encounter = history.Encounters[i];
+            ImGui.PushID(i);
+            if (ImGui.TreeNode($"{encounter.SavedAt.LocalDateTime:g} - {encounter.Duration:F1}s"))
+            {
+                foreach (var actor in encounter.Combatants)
+                {
+                    var job = string.IsNullOrEmpty(actor.JobAbbreviation) ? "" : $" [{actor.JobAbbreviation}]";
+                    var duration = Math.Max(1, encounter.Duration);
+                    ImGui.TextWrapped($"{actor.Name}{job}: {actor.Damage:N0} damage ({actor.Damage / duration:N0} DPS), {actor.Healing:N0} healing ({actor.Healing / duration:N0} HPS)");
+                }
+                if (encounter.UnattributedDamage > 0 || encounter.UnattributedHealing > 0)
+                    ImGui.TextWrapped($"Unattributed ticks: {encounter.UnattributedDamage:N0} damage, {encounter.UnattributedHealing:N0} healing.");
+                ImGui.TreePop();
+            }
+            ImGui.PopID();
+        }
+    }
+
+    private void DrawJobIcon(DamageMeter.Entry entry)
+    {
+        var lookup = new GameIconLookup(entry.JobId + 62000);
+        if (Plugin.Textures.TryGetFromGameIcon(lookup, out var texture))
+        {
+            if (texture.TryGetWrap(out var wrap, out var error) && wrap != null)
+            {
+                ImGui.Image(wrap.Handle, new Vector2(ImGui.GetTextLineHeight()));
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip(entry.JobAbbreviation);
+                return;
+            }
+            if (error != null && reportedIconFailures.Add(entry.JobId))
+                Plugin.Log.Warning(error, $"Unable to load class/job icon for {entry.JobId}");
+        }
+        else if (reportedIconFailures.Add(entry.JobId))
+            Plugin.Log.Warning($"Class/job icon not found for {entry.JobId}");
+        ImGui.TextUnformatted(string.IsNullOrEmpty(entry.JobAbbreviation) ? "?" : entry.JobAbbreviation);
     }
 }
