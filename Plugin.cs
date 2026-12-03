@@ -328,9 +328,6 @@ internal sealed class MeterWindow : Window
         if (history.Error != null)
             ImGui.TextWrapped(history.Error);
 
-        if (ImGui.CollapsingHeader("Encounter", ImGuiTreeNodeFlags.DefaultOpen))
-            DrawEncounter();
-
         if (ImGui.CollapsingHeader("Settings"))
         {
             var includePets = config.IncludePets;
@@ -362,6 +359,9 @@ internal sealed class MeterWindow : Window
             ImGui.TextWrapped("DoT/HoT combined ticks are shown separately and may include other nearby players. Healing includes overheal. Totals may differ from ACT.");
             ImGui.TextWrapped("A 15s gap starts a new encounter.");
         }
+
+        if (ImGui.CollapsingHeader("Encounter", ImGuiTreeNodeFlags.DefaultOpen))
+            DrawEncounter();
     }
 
     private void DrawEncounter()
