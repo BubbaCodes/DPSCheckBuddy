@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace DPSCheckBuddy;
+
+internal sealed class DamageMeter
+{
+    public const double EncounterGapSeconds = 15;
+    private readonly Dictionary<uint, Entry> entries = new();
+    private double? started;
+    private double last;
+
+    public bool Active(double now) => started.HasValue && now - last < EncounterGapSeconds;
+    public double Duration => started.HasValue ? Math.Max(1, last - started.Value) : 0;
+    public IEnumerable<Entry> Entries => entries.Values.OrderByDescending(e => e.Damage);
+    public long UnattributedDamage { get; private set; }
+    public long UnattributedHealing { get; private set; }
+
+    public void Add(uint actor, string name, long damage, long healing, double at)
+    {
+        if (damage <= 0 && healing <= 0)
+            return;
+        if (!started.HasValue || at - last >= EncounterGapSeconds)
+        {
+            Reset();
+            started = at;
+        }
+        last = Math.Max(last, at);
+        if (!entries.TryGetValue(actor, out var entry))
+            entries.Add(actor, entry = new Entry(actor, name));
+        entry.Name = name;
+        entry.Damage += damage;
+        entry.Healing += healing;
+    }
+
+    public void AddUnattributed(long damage, long healing, double at)
+    {
+        if ((damage <= 0 && healing <= 0) || !Active(at))
+            return;
+        UnattributedDamage += damage;
+        UnattributedHealing += healing;
+        last = Math.Max(last, at);
+    }
+
+    public void Reset()
+    {
+        entries.Clear();
+        started = null;
+        last = 0;
+        UnattributedDamage = 0;
+        UnattributedHealing = 0;
+    }
+
+    internal sealed class Entry(uint actor, string name)
+    {
+        public uint Actor { get; } = actor;
+        public string Name { get; set; } = name;
+        public long Damage { get; set; }
+        public long Healing { get; set; }
+    }
+}
+
+internal static class DamageEffect
+{
+    public static long Amount(byte type, byte high, byte flags, ushort value)
+    {
+        if ((type != 3 && type != 5 && type != 6) || (flags & 0x80) != 0)
+            return 0;
+        return value + ((flags & 0x40) != 0 ? (long)high << 16 : 0);
+    }
+
+    public static long Healing(byte type, byte high, byte flags, ushort value) =>
+        type == 4 ? value + ((flags & 0x40) != 0 ? (long)high << 16 : 0) : 0;
+}

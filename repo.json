@@ -1,0 +1,19 @@
+[
+  {
+    "Author": "BubbaCodes",
+    "Name": "DPS Check Buddy",
+    "Description": "Track party and alliance damage and healing in a Dalamud window.",
+    "Punchline": "A local, standalone PvE combat meter.",
+    "InternalName": "DPSCheckBuddy",
+    "AssemblyVersion": "0.1.0.0",
+    "RepoUrl": "https://github.com/BubbaCodes/DPSCheckBuddy",
+    "ApplicableVersion": "any",
+    "Tags": ["combat", "dps", "utility"],
+    "DalamudApiLevel": 15,
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadLinkInstall": "https://github.com/BubbaCodes/DPSCheckBuddy/releases/latest/download/DPSCheckBuddy.zip",
+    "DownloadLinkTesting": "https://github.com/BubbaCodes/DPSCheckBuddy/releases/latest/download/DPSCheckBuddy.zip",
+    "DownloadLinkUpdate": "https://github.com/BubbaCodes/DPSCheckBuddy/releases/latest/download/DPSCheckBuddy.zip"
+  }
+]

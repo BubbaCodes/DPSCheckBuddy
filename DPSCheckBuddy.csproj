@@ -1,0 +1,15 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <Author>BubbaCodes</Author>
+    <Name>DPS Check Buddy</Name>
+    <Punchline>A local, standalone combat damage meter.</Punchline>
+    <Description>Track party damage and healing in a Dalamud window.</Description>
+    <Tags>combat;dps;utility</Tags>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="DPSCheckBuddy.Tests\**\*.cs" />
+  </ItemGroup>
+</Project>
