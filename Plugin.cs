@@ -54,6 +54,12 @@ public sealed unsafe class Plugin : IDalamudPlugin
     public Plugin()
     {
         config = Interface.GetPluginConfig() as Configuration ?? new Configuration();
+        if (config.EncounterGapSeconds <= 0)
+        {
+            Log.Warning("Invalid encounter gap in configuration; resetting it to 15 seconds.");
+            config.EncounterGapSeconds = DamageMeter.DefaultEncounterGapSeconds;
+            Interface.SavePluginConfig(config);
+        }
         var history = new EncounterHistory(Path.Combine(Interface.GetPluginConfigDirectory(), "encounter-history.json"),
             ex => Log.Error(ex, "Encounter history I/O failed"));
         window = new MeterWindow(config, () => Interface.SavePluginConfig(config), history);
@@ -211,6 +217,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
         window.Dropped = Volatile.Read(ref dropped);
         var localPlayer = Objects.LocalPlayer;
         window.LocalPlayerEntityId = localPlayer?.EntityId;
+        window.LocalPlayerName = localPlayer?.Name.TextValue;
         if (pending.IsEmpty)
         {
             window.SaveIfExpired(Now());
@@ -246,7 +253,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
             if (players.TryGetValue(item.Actor, out var player))
                 window.Recorder.Record(item.Actor, player.Name, item.Damage,
                     Condition[ConditionFlag.InCombat] ? item.Healing : 0, item.At,
-                    player.JobId, player.JobAbbreviation);
+                    player.JobId, player.JobAbbreviation, item.Actor == localPlayer?.EntityId);
             else if (config.IncludePets && Objects.SearchByEntityId(item.Actor) is IBattleNpc pet &&
                      players.TryGetValue(pet.OwnerId, out var owner))
                 window.Recorder.Record(item.Actor, $"{pet.Name.TextValue} ({owner.Name})", item.Damage,
@@ -293,11 +300,13 @@ internal sealed class MeterWindow : Window
     public bool PeriodicAvailable { get; set; }
     public CaptureMode CurrentMode { get; set; } = CaptureMode.Unknown;
     public uint? LocalPlayerEntityId { get; set; }
+    public string? LocalPlayerName { get; set; }
     public int Dropped { get; set; }
     private readonly Configuration config;
     private readonly Action save;
     private readonly EncounterHistory history;
     private readonly HashSet<uint> reportedIconFailures = new();
+    private int encounterGapInput;
 
     public MeterWindow(Configuration config, Action save, EncounterHistory history) : base("DPS Check Buddy###DPSCheckBuddy")
     {
@@ -305,6 +314,8 @@ internal sealed class MeterWindow : Window
         this.save = save;
         this.history = history;
         Recorder = new EncounterRecorder(history);
+        Recorder.Meter.EncounterGapSeconds = config.EncounterGapSeconds;
+        encounterGapInput = config.EncounterGapSeconds;
         Size = new Vector2(660, 360);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
@@ -336,6 +347,14 @@ internal sealed class MeterWindow : Window
                 config.IncludePets = includePets;
                 save();
             }
+            if (ImGui.InputInt("Encounter gap (seconds)", ref encounterGapInput) && encounterGapInput > 0)
+            {
+                config.EncounterGapSeconds = encounterGapInput;
+                Meter.EncounterGapSeconds = encounterGapInput;
+                save();
+            }
+            if (encounterGapInput <= 0)
+                ImGui.TextWrapped($"Enter a whole number greater than zero. Current gap: {config.EncounterGapSeconds}s.");
             var opacity = config.BackgroundOpacity;
             if (ImGui.SliderFloat("Background opacity", ref opacity, 0f, 1f, "%.2f"))
                 config.BackgroundOpacity = opacity;
@@ -357,7 +376,7 @@ internal sealed class MeterWindow : Window
             ImGui.TextWrapped(PeriodicStatus);
             ImGui.TextWrapped(CaptureStatus);
             ImGui.TextWrapped("DoT/HoT combined ticks are shown separately and may include other nearby players. Healing includes overheal. Totals may differ from ACT.");
-            ImGui.TextWrapped("A 15s gap starts a new encounter.");
+            ImGui.TextWrapped($"A {Meter.EncounterGapSeconds}s gap starts a new encounter.");
         }
 
         if (ImGui.CollapsingHeader("Encounter", ImGuiTreeNodeFlags.DefaultOpen))
@@ -436,11 +455,23 @@ internal sealed class MeterWindow : Window
             ImGui.PushID(i);
             if (ImGui.TreeNode($"{encounter.SavedAt.LocalDateTime:g} - {encounter.Duration:F1}s"))
             {
-                foreach (var actor in encounter.Combatants)
+                if (ImGui.BeginTable("saved-combatants", 1))
                 {
-                    var job = string.IsNullOrEmpty(actor.JobAbbreviation) ? "" : $" [{actor.JobAbbreviation}]";
-                    var duration = Math.Max(1, encounter.Duration);
-                    ImGui.TextWrapped($"{actor.Name}{job}: {actor.Damage:N0} damage ({actor.Damage / duration:N0} DPS), {actor.Healing:N0} healing ({actor.Healing / duration:N0} HPS)");
+                    var rank = 0;
+                    foreach (var actor in encounter.Combatants)
+                    {
+                        ImGui.TableNextRow();
+                        var isLocalPlayer = actor.IsCurrentOrRecordedPlayer(LocalPlayerName);
+                        if (isLocalPlayer)
+                            ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0,
+                                ImGui.ColorConvertFloat4ToU32(Vector4.Clamp(config.HighlightColor, Vector4.Zero, Vector4.One)));
+                        ImGui.TableNextColumn();
+                        var job = string.IsNullOrEmpty(actor.JobAbbreviation) ? "" : $" [{actor.JobAbbreviation}]";
+                        var duration = Math.Max(1, encounter.Duration);
+                        var name = isLocalPlayer ? $"{actor.Name} (You)" : actor.Name;
+                        ImGui.TextWrapped($"{++rank}. {name}{job}: {actor.Damage:N0} damage ({actor.Damage / duration:N0} DPS), {actor.Healing:N0} healing ({actor.Healing / duration:N0} HPS)");
+                    }
+                    ImGui.EndTable();
                 }
                 if (encounter.UnattributedDamage > 0 || encounter.UnattributedHealing > 0)
                     ImGui.TextWrapped($"Unattributed ticks: {encounter.UnattributedDamage:N0} damage, {encounter.UnattributedHealing:N0} healing.");

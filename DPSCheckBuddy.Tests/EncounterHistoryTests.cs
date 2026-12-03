@@ -49,6 +49,70 @@ public class EncounterHistoryTests
     }
 
     [Fact]
+    public void ConfiguredGapControlsExpirySplittingAndUnattributedTicks()
+    {
+        using var folder = new TestFolder();
+        var history = new EncounterHistory(folder.Path, ex => throw ex);
+        var recorder = new EncounterRecorder(history);
+        recorder.Meter.EncounterGapSeconds = 30;
+        recorder.Record(1, "First", 100, 0, 0);
+        recorder.RecordUnattributed(10, 0, 20);
+        recorder.SaveIfExpired(49);
+        Assert.Empty(history.Encounters);
+        recorder.SaveIfExpired(50);
+        Assert.Single(history.Encounters);
+        recorder.Record(2, "Second", 50, 0, 50);
+        recorder.Reset();
+        Assert.Equal(2, history.Encounters.Count);
+        Assert.Equal(10, history.Encounters[1].UnattributedDamage);
+        Assert.Equal("Second", history.Encounters[0].Combatants[0].Name);
+    }
+
+    [Fact]
+    public void ChangingGapAppliesToCurrentEncounter()
+    {
+        using var folder = new TestFolder();
+        var recorder = new EncounterRecorder(new EncounterHistory(folder.Path, ex => throw ex));
+        recorder.Record(1, "First", 100, 0, 0);
+        recorder.Meter.EncounterGapSeconds = 5;
+        Assert.True(recorder.Meter.Active(4.99));
+        Assert.False(recorder.Meter.Active(5));
+        recorder.Record(2, "Second", 50, 0, 5);
+        Assert.Single(recorder.Meter.Entries);
+        Assert.Throws<ArgumentOutOfRangeException>(() => recorder.Meter.EncounterGapSeconds = 0);
+    }
+
+    [Fact]
+    public void SavedPlayerMarkerAndDamageRankingSurviveReloadAndLateUpdates()
+    {
+        using var folder = new TestFolder();
+        var history = new EncounterHistory(folder.Path, ex => throw ex);
+        var recorder = new EncounterRecorder(history);
+        recorder.Record(1, "You", 50, 20, 0, isLocalPlayer: true);
+        recorder.Record(2, "Other", 100, 0, 1);
+        recorder.SaveIfExpired(16);
+        recorder.Record(1, "You", 75, 0, 2);
+
+        var encounter = new EncounterHistory(folder.Path, ex => throw ex).Encounters[0];
+        Assert.Equal("You", encounter.Combatants[0].Name);
+        Assert.True(encounter.Combatants[0].IsCurrentOrRecordedPlayer(null));
+        Assert.False(encounter.Combatants[1].IsCurrentOrRecordedPlayer("Other"));
+    }
+
+    [Fact]
+    public void OlderHistoryFallsBackToCurrentCharacterName()
+    {
+        using var folder = new TestFolder();
+        File.WriteAllText(folder.Path,
+            """[{"SavedAt":"2026-01-01T00:00:00+00:00","Duration":1,"Combatants":[{"Name":"Player","JobId":19,"JobAbbreviation":"PLD","Damage":100,"Healing":0}],"UnattributedDamage":0,"UnattributedHealing":0}]""");
+        var actor = new EncounterHistory(folder.Path, ex => throw ex).Encounters[0].Combatants[0];
+
+        Assert.True(actor.IsCurrentOrRecordedPlayer("Player"));
+        Assert.False(actor.IsCurrentOrRecordedPlayer("Someone Else"));
+        Assert.False(actor.IsCurrentOrRecordedPlayer(null));
+    }
+
+    [Fact]
     public void CorruptHistoryIsPreservedAndSavingIsBlocked()
     {
         using var folder = new TestFolder();

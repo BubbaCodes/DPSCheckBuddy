@@ -6,7 +6,12 @@ using System.Text.Json;
 
 namespace DPSCheckBuddy;
 
-internal sealed record SavedCombatant(string Name, uint JobId, string JobAbbreviation, long Damage, long Healing);
+internal sealed record SavedCombatant(string Name, uint JobId, string JobAbbreviation, long Damage, long Healing,
+    bool? IsLocalPlayer = null)
+{
+    public bool IsCurrentOrRecordedPlayer(string? localPlayerName) =>
+        IsLocalPlayer ?? (localPlayerName != null && string.Equals(Name, localPlayerName, StringComparison.Ordinal));
+}
 
 internal sealed record SavedEncounter(DateTimeOffset SavedAt, double Duration, List<SavedCombatant> Combatants,
     long UnattributedDamage, long UnattributedHealing);
@@ -96,14 +101,14 @@ internal sealed class EncounterRecorder(EncounterHistory history)
     public DamageMeter Meter { get; } = new();
 
     public void Record(uint actor, string name, long damage, long healing, double at,
-        uint jobId = 0, string jobAbbreviation = "")
+        uint jobId = 0, string jobAbbreviation = "", bool isLocalPlayer = false)
     {
         if (damage <= 0 && healing <= 0)
             return;
         var newEncounter = !Meter.HasEntries || !Meter.Active(at);
         if (newEncounter)
             SaveCurrent();
-        Meter.Add(actor, name, damage, healing, at, jobId, jobAbbreviation);
+        Meter.Add(actor, name, damage, healing, at, jobId, jobAbbreviation, isLocalPlayer);
         if (newEncounter)
             archived = false;
         else if (archived)
@@ -134,7 +139,8 @@ internal sealed class EncounterRecorder(EncounterHistory history)
 
     private SavedEncounter Snapshot() => new(DateTimeOffset.Now, Meter.Duration,
         Meter.Entries.Select(entry =>
-            new SavedCombatant(entry.Name, entry.JobId, entry.JobAbbreviation, entry.Damage, entry.Healing)).ToList(),
+            new SavedCombatant(entry.Name, entry.JobId, entry.JobAbbreviation, entry.Damage, entry.Healing,
+                entry.IsLocalPlayer)).ToList(),
         Meter.UnattributedDamage, Meter.UnattributedHealing);
 
     private void UpdateArchivedEncounter() => history.ReplaceLatest(Snapshot());

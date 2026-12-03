@@ -6,10 +6,17 @@ namespace DPSCheckBuddy;
 
 internal sealed class DamageMeter
 {
-    public const double EncounterGapSeconds = 15;
+    public const int DefaultEncounterGapSeconds = 15;
+    private int encounterGapSeconds = DefaultEncounterGapSeconds;
     private readonly Dictionary<uint, Entry> entries = new();
     private double? started;
     private double last;
+
+    public int EncounterGapSeconds
+    {
+        get => encounterGapSeconds;
+        set => encounterGapSeconds = value > 0 ? value : throw new ArgumentOutOfRangeException(nameof(value));
+    }
 
     public bool Active(double now) => started.HasValue && now - last < EncounterGapSeconds;
     public double Duration => started.HasValue ? Math.Max(1, last - started.Value) : 0;
@@ -19,7 +26,7 @@ internal sealed class DamageMeter
     public long UnattributedHealing { get; private set; }
 
     public void Add(uint actor, string name, long damage, long healing, double at,
-        uint jobId = 0, string jobAbbreviation = "")
+        uint jobId = 0, string jobAbbreviation = "", bool isLocalPlayer = false)
     {
         if (damage <= 0 && healing <= 0)
             return;
@@ -32,6 +39,7 @@ internal sealed class DamageMeter
         if (!entries.TryGetValue(actor, out var entry))
             entries.Add(actor, entry = new Entry(actor, name));
         entry.Name = name;
+        entry.IsLocalPlayer |= isLocalPlayer;
         if (jobId != 0)
         {
             entry.JobId = jobId;
@@ -65,6 +73,7 @@ internal sealed class DamageMeter
         public string Name { get; set; } = name;
         public uint JobId { get; set; }
         public string JobAbbreviation { get; set; } = "";
+        public bool IsLocalPlayer { get; set; }
         public long Damage { get; set; }
         public long Healing { get; set; }
     }
