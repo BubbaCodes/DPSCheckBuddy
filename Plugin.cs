@@ -64,6 +64,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
                 throw new InvalidOperationException("The action effect address could not be resolved.");
             hook = Interop.HookFromAddress<ReceiveDelegate>(address, Receive);
             hook.Enable();
+            window.SourceAvailable = true;
             window.SourceStatus = "Combat data source active.";
         }
         catch (Exception ex)
@@ -80,6 +81,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
                 throw new InvalidOperationException("The periodic effect address could not be resolved.");
             periodicHook = Interop.HookFromAddress<ActorControlDelegate>(address, ActorControl);
             periodicHook.Enable();
+            window.PeriodicAvailable = true;
             window.PeriodicStatus = "Periodic effect source active.";
         }
         catch (Exception ex)
@@ -193,7 +195,8 @@ public sealed unsafe class Plugin : IDalamudPlugin
             displayedGeneration = token;
             window.Meter.Reset();
         }
-        window.CaptureStatus = CaptureGate.Mode(token) switch
+        window.CurrentMode = CaptureGate.Mode(token);
+        window.CaptureStatus = window.CurrentMode switch
         {
             CaptureMode.Pve => "PvE tracking enabled.",
             CaptureMode.Pvp => "Tracking paused in PvP areas, including the Wolves' Den.",
@@ -264,6 +267,9 @@ internal sealed class MeterWindow : Window
     public string SourceStatus { get; set; } = "Initializing combat data source...";
     public string PeriodicStatus { get; set; } = "Initializing periodic effect source...";
     public string CaptureStatus { get; set; } = "Waiting for territory information.";
+    public bool SourceAvailable { get; set; }
+    public bool PeriodicAvailable { get; set; }
+    public CaptureMode CurrentMode { get; set; } = CaptureMode.Unknown;
     public int Dropped { get; set; }
     private readonly Configuration config;
     private readonly Action save;
@@ -280,31 +286,50 @@ internal sealed class MeterWindow : Window
 
     public override void Draw()
     {
-        var now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
-        ImGui.TextWrapped(SourceStatus);
-        ImGui.TextWrapped(PeriodicStatus);
-        ImGui.TextWrapped(CaptureStatus);
-        ImGui.TextWrapped("DoT/HoT combined ticks are shown separately and may include other nearby players. Healing includes overheal. Totals may differ from ACT.");
-        var includePets = config.IncludePets;
-        if (ImGui.Checkbox("Include pets (future events)", ref includePets))
-        {
-            config.IncludePets = includePets;
-            save();
-        }
-        var opacity = config.BackgroundOpacity;
-        if (ImGui.SliderFloat("Background opacity", ref opacity, 0f, 1f, "%.2f"))
-            config.BackgroundOpacity = opacity;
-        if (ImGui.IsItemDeactivatedAfterEdit())
-            save();
+        if (!SourceAvailable)
+            ImGui.TextWrapped(SourceStatus);
+        if (!PeriodicAvailable)
+            ImGui.TextWrapped(PeriodicStatus);
+        if (CurrentMode != CaptureMode.Pve)
+            ImGui.TextWrapped(CaptureStatus);
         if (Dropped > 0)
             ImGui.TextWrapped($"Warning: {Dropped} combat events were dropped; totals may be incomplete.");
+
+        if (ImGui.CollapsingHeader("Encounter", ImGuiTreeNodeFlags.DefaultOpen))
+            DrawEncounter();
+
+        if (ImGui.CollapsingHeader("Settings"))
+        {
+            var includePets = config.IncludePets;
+            if (ImGui.Checkbox("Include pets (future events)", ref includePets))
+            {
+                config.IncludePets = includePets;
+                save();
+            }
+            var opacity = config.BackgroundOpacity;
+            if (ImGui.SliderFloat("Background opacity", ref opacity, 0f, 1f, "%.2f"))
+                config.BackgroundOpacity = opacity;
+            if (ImGui.IsItemDeactivatedAfterEdit())
+                save();
+        }
+
+        if (ImGui.CollapsingHeader("Tracking details"))
+        {
+            ImGui.TextWrapped(SourceStatus);
+            ImGui.TextWrapped(PeriodicStatus);
+            ImGui.TextWrapped(CaptureStatus);
+            ImGui.TextWrapped("DoT/HoT combined ticks are shown separately and may include other nearby players. Healing includes overheal. Totals may differ from ACT.");
+            ImGui.TextWrapped("A 15s gap starts a new encounter.");
+        }
+    }
+
+    private void DrawEncounter()
+    {
+        var now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
         ImGui.TextUnformatted(Meter.Active(now) ? "Encounter: active" : "Encounter: ended / waiting");
         ImGui.TextUnformatted($"Duration: {Meter.Duration:F1}s (first to last recorded event)");
         if (ImGui.Button("Reset encounter"))
             Meter.Reset();
-        ImGui.SameLine();
-        ImGui.TextUnformatted("A 15s gap starts a new encounter.");
-        ImGui.Separator();
         if (ImGui.BeginTable("damage", 5, ImGuiTableFlags.BordersInnerV))
         {
             ImGui.TableSetupColumn("Player");

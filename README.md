@@ -15,6 +15,13 @@ combat data in memory on your computer. Open or close it with `/dpsbuddy`.
 This is an early prototype and has not been validated in-game. Review the
 limitations below before using its results.
 
+## Using the window
+
+The **Encounter** section shows the current meter and reset button. Open
+**Settings** to change pet tracking or background opacity, then collapse it to
+leave the encounter visible. **Tracking details** contains source status and
+measurement notes; important warnings remain visible when it is collapsed.
+
 ## Local development testing
 
 Build the project with the Dalamud development assemblies installed. In Dalamud Settings >
