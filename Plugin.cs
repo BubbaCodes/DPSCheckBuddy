@@ -42,6 +42,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
         uint arg4, uint arg5, uint arg6, uint arg7, uint arg8, GameObjectId target, byte isRecorded);
     private readonly ConcurrentQueue<CombatEvent> pending = new();
     private readonly CaptureGate capture = new();
+    private readonly DutyEntry dutyEntry = new();
     private readonly WindowSystem windows = new("DPSCheckBuddy");
     private readonly MeterWindow window;
     private Hook<ReceiveDelegate>? hook;
@@ -122,13 +123,18 @@ public sealed unsafe class Plugin : IDalamudPlugin
     private void OnZoneInit(ZoneInitEventArgs args)
     {
         var territory = args.TerritoryType;
+        dutyEntry.OnZoneInit(args.ContentFinderCondition.RowId);
         capture.Transition(!territory.IsValid ? CaptureMode.Unknown
             : territory.Value.IsPvpZone ? CaptureMode.Pvp : CaptureMode.Pve);
     }
 
     private void OnEnterPvp() => capture.Transition(CaptureMode.Pvp);
 
-    private void OnLogout(int type, int code) => capture.Transition(CaptureMode.Unknown);
+    private void OnLogout(int type, int code)
+    {
+        dutyEntry.OnZoneInit(0);
+        capture.Transition(CaptureMode.Unknown);
+    }
 
     private void Receive(uint caster, Character* character, Vector3* position, ActionEffectHandler.Header* header,
         ActionEffectHandler.TargetEffects* effects, GameObjectId* targets)
@@ -201,6 +207,9 @@ public sealed unsafe class Plugin : IDalamudPlugin
 
     private void Update(IFramework framework)
     {
+        if (dutyEntry.Consume(config.OpenOnDutyEntry))
+            window.IsOpen = true;
+
         var token = capture.Snapshot;
         if (displayedGeneration != token)
         {
@@ -342,6 +351,12 @@ internal sealed class MeterWindow : Window
 
         if (ImGui.CollapsingHeader("Settings"))
         {
+            var openOnDutyEntry = config.OpenOnDutyEntry;
+            if (ImGui.Checkbox("Open window when entering a duty", ref openOnDutyEntry))
+            {
+                config.OpenOnDutyEntry = openOnDutyEntry;
+                save();
+            }
             var includePets = config.IncludePets;
             if (ImGui.Checkbox("Include pets (future events)", ref includePets))
             {

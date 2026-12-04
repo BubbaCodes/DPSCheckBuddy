@@ -17,7 +17,7 @@ DPS Check Buddy is a Dalamud plugin that shows damage and healing for you, your 
 
 ## Using the window
 
-- **Settings** lets you turn pet tracking on or off (off by default), set the encounter gap in seconds, change the background opacity (transparent by default), and pick your row's highlight color. Collapse it to leave only the encounter visible.
+- **Settings** lets you control automatic window opening when entering an instanced duty (on by default), turn pet tracking on or off (off by default), set the encounter gap in seconds, change the background opacity (transparent by default), and pick your row's highlight color. You can close the window during a duty without it reopening until the next duty entry. Collapse Settings to leave only the encounter visible.
 - **Saved encounters** lists your latest 50 encounters. Expand one to see players, damage, DPS, healing, and HPS in separate columns, with your row highlighted. It uses the same highlight color as the current encounter.
 - **Tracking details** shows data source status and measurement notes. Important warnings stay visible when it is collapsed.
 - **Encounter** shows the current fight: rank, class/job icon, name, damage, DPS, healing, and HPS. Your own row is highlighted and marked **(You)**. **Reset encounter** clears it.

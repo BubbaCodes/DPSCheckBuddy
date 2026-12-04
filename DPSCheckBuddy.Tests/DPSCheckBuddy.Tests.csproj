@@ -10,6 +10,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.1" />
     <Compile Include="..\DamageMeter.cs" Link="DamageMeter.cs" />
     <Compile Include="..\CaptureGate.cs" Link="CaptureGate.cs" />
+    <Compile Include="..\DutyEntry.cs" Link="DutyEntry.cs" />
     <Compile Include="..\EncounterHistory.cs" Link="EncounterHistory.cs" />
   </ItemGroup>
 </Project>
