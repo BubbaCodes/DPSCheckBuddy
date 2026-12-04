@@ -11,6 +11,7 @@ internal sealed class DamageMeter
     private readonly Dictionary<uint, Entry> entries = new();
     private double? started;
     private double last;
+    public DateTimeOffset? StartedAt { get; private set; }
 
     public int EncounterGapSeconds
     {
@@ -26,7 +27,8 @@ internal sealed class DamageMeter
     public long UnattributedHealing { get; private set; }
 
     public void Add(uint actor, string name, long damage, long healing, double at,
-        uint jobId = 0, string jobAbbreviation = "", bool isLocalPlayer = false)
+        uint jobId = 0, string jobAbbreviation = "", bool isLocalPlayer = false,
+        DateTimeOffset? recordedAt = null)
     {
         if (damage <= 0 && healing <= 0)
             return;
@@ -34,6 +36,7 @@ internal sealed class DamageMeter
         {
             Reset();
             started = at;
+            StartedAt = recordedAt ?? DateTimeOffset.Now;
         }
         last = Math.Max(last, at);
         if (!entries.TryGetValue(actor, out var entry))
@@ -62,6 +65,7 @@ internal sealed class DamageMeter
     {
         entries.Clear();
         started = null;
+        StartedAt = null;
         last = 0;
         UnattributedDamage = 0;
         UnattributedHealing = 0;

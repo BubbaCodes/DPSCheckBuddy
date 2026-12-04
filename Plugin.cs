@@ -151,7 +151,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
                     }
                 }
                 if (total > 0 || healing > 0)
-                    Enqueue(new CombatEvent(caster, 0, total, healing, false, Now(), token));
+                    Enqueue(new CombatEvent(caster, 0, total, healing, false, Now(), DateTimeOffset.UtcNow, token));
             }
         }
         catch (Exception ex)
@@ -172,7 +172,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
             var token = capture.Snapshot;
             if (capture.Accepts(token) && arg2 > 0 && (category == 0x605 || category == 0x604))
                 Enqueue(new CombatEvent(arg3, entity, category == 0x605 ? arg2 : 0,
-                    category == 0x604 ? arg2 : 0, arg1 == 0, Now(), token));
+                    category == 0x604 ? arg2 : 0, arg1 == 0, Now(), DateTimeOffset.UtcNow, token));
         }
         catch (Exception ex)
         {
@@ -253,11 +253,11 @@ public sealed unsafe class Plugin : IDalamudPlugin
             if (players.TryGetValue(item.Actor, out var player))
                 window.Recorder.Record(item.Actor, player.Name, item.Damage,
                     Condition[ConditionFlag.InCombat] ? item.Healing : 0, item.At,
-                    player.JobId, player.JobAbbreviation, item.Actor == localPlayer?.EntityId);
+                    player.JobId, player.JobAbbreviation, item.Actor == localPlayer?.EntityId, item.RecordedAt);
             else if (config.IncludePets && Objects.SearchByEntityId(item.Actor) is IBattleNpc pet &&
                      players.TryGetValue(pet.OwnerId, out var owner))
                 window.Recorder.Record(item.Actor, $"{pet.Name.TextValue} ({owner.Name})", item.Damage,
-                    Condition[ConditionFlag.InCombat] ? item.Healing : 0, item.At);
+                    Condition[ConditionFlag.InCombat] ? item.Healing : 0, item.At, recordedAt: item.RecordedAt);
         }
         window.SaveIfExpired(Now());
     }
@@ -285,7 +285,8 @@ public sealed unsafe class Plugin : IDalamudPlugin
         windows.RemoveAllWindows();
     }
 
-    private readonly record struct CombatEvent(uint Actor, uint Target, long Damage, long Healing, bool Combined, double At, int CaptureToken);
+    private readonly record struct CombatEvent(uint Actor, uint Target, long Damage, long Healing, bool Combined,
+        double At, DateTimeOffset RecordedAt, int CaptureToken);
     private readonly record struct PlayerDetails(string Name, uint JobId, string JobAbbreviation);
 }
 
@@ -453,11 +454,19 @@ internal sealed class MeterWindow : Window
         {
             var encounter = history.Encounters[i];
             ImGui.PushID(i);
-            if (ImGui.TreeNode($"{encounter.SavedAt.LocalDateTime:g} - {encounter.Duration:F1}s"))
+            var dutyDate = (encounter.StartedAt ?? encounter.SavedAt).LocalDateTime;
+            if (ImGui.TreeNode($"Duty date: {dutyDate:g} | Duration: {encounter.Duration:F1}s"))
             {
-                if (ImGui.BeginTable("saved-combatants", 1))
+                if (ImGui.BeginTable("saved-combatants", 5, ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.RowBg))
                 {
+                    ImGui.TableSetupColumn("Player");
+                    ImGui.TableSetupColumn("Damage");
+                    ImGui.TableSetupColumn("DPS");
+                    ImGui.TableSetupColumn("Healing");
+                    ImGui.TableSetupColumn("HPS");
+                    ImGui.TableHeadersRow();
                     var rank = 0;
+                    var duration = Math.Max(1, encounter.Duration);
                     foreach (var actor in encounter.Combatants)
                     {
                         ImGui.TableNextRow();
@@ -467,14 +476,33 @@ internal sealed class MeterWindow : Window
                                 ImGui.ColorConvertFloat4ToU32(Vector4.Clamp(config.HighlightColor, Vector4.Zero, Vector4.One)));
                         ImGui.TableNextColumn();
                         var job = string.IsNullOrEmpty(actor.JobAbbreviation) ? "" : $" [{actor.JobAbbreviation}]";
-                        var duration = Math.Max(1, encounter.Duration);
                         var name = isLocalPlayer ? $"{actor.Name} (You)" : actor.Name;
-                        ImGui.TextWrapped($"{++rank}. {name}{job}: {actor.Damage:N0} damage ({actor.Damage / duration:N0} DPS), {actor.Healing:N0} healing ({actor.Healing / duration:N0} HPS)");
+                        ImGui.TextUnformatted($"{++rank}. {name}{job}");
+                        ImGui.TableNextColumn();
+                        ImGui.TextUnformatted($"{actor.Damage:N0}");
+                        ImGui.TableNextColumn();
+                        ImGui.TextUnformatted($"{actor.Damage / duration:N0}");
+                        ImGui.TableNextColumn();
+                        ImGui.TextUnformatted($"{actor.Healing:N0}");
+                        ImGui.TableNextColumn();
+                        ImGui.TextUnformatted($"{actor.Healing / duration:N0}");
+                    }
+                    if (encounter.UnattributedDamage > 0 || encounter.UnattributedHealing > 0)
+                    {
+                        ImGui.TableNextRow();
+                        ImGui.TableNextColumn();
+                        ImGui.TextUnformatted("Unattributed ticks");
+                        ImGui.TableNextColumn();
+                        ImGui.TextUnformatted($"{encounter.UnattributedDamage:N0}");
+                        ImGui.TableNextColumn();
+                        ImGui.TextUnformatted("-");
+                        ImGui.TableNextColumn();
+                        ImGui.TextUnformatted($"{encounter.UnattributedHealing:N0}");
+                        ImGui.TableNextColumn();
+                        ImGui.TextUnformatted("-");
                     }
                     ImGui.EndTable();
                 }
-                if (encounter.UnattributedDamage > 0 || encounter.UnattributedHealing > 0)
-                    ImGui.TextWrapped($"Unattributed ticks: {encounter.UnattributedDamage:N0} damage, {encounter.UnattributedHealing:N0} healing.");
                 ImGui.TreePop();
             }
             ImGui.PopID();

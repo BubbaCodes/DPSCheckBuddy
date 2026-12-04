@@ -14,7 +14,7 @@ internal sealed record SavedCombatant(string Name, uint JobId, string JobAbbrevi
 }
 
 internal sealed record SavedEncounter(DateTimeOffset SavedAt, double Duration, List<SavedCombatant> Combatants,
-    long UnattributedDamage, long UnattributedHealing);
+    long UnattributedDamage, long UnattributedHealing, DateTimeOffset? StartedAt = null);
 
 internal sealed class EncounterHistory
 {
@@ -101,14 +101,15 @@ internal sealed class EncounterRecorder(EncounterHistory history)
     public DamageMeter Meter { get; } = new();
 
     public void Record(uint actor, string name, long damage, long healing, double at,
-        uint jobId = 0, string jobAbbreviation = "", bool isLocalPlayer = false)
+        uint jobId = 0, string jobAbbreviation = "", bool isLocalPlayer = false,
+        DateTimeOffset? recordedAt = null)
     {
         if (damage <= 0 && healing <= 0)
             return;
         var newEncounter = !Meter.HasEntries || !Meter.Active(at);
         if (newEncounter)
             SaveCurrent();
-        Meter.Add(actor, name, damage, healing, at, jobId, jobAbbreviation, isLocalPlayer);
+        Meter.Add(actor, name, damage, healing, at, jobId, jobAbbreviation, isLocalPlayer, recordedAt);
         if (newEncounter)
             archived = false;
         else if (archived)
@@ -141,7 +142,7 @@ internal sealed class EncounterRecorder(EncounterHistory history)
         Meter.Entries.Select(entry =>
             new SavedCombatant(entry.Name, entry.JobId, entry.JobAbbreviation, entry.Damage, entry.Healing,
                 entry.IsLocalPlayer)).ToList(),
-        Meter.UnattributedDamage, Meter.UnattributedHealing);
+        Meter.UnattributedDamage, Meter.UnattributedHealing, Meter.StartedAt);
 
     private void UpdateArchivedEncounter() => history.ReplaceLatest(Snapshot());
 

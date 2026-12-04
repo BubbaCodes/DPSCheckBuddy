@@ -100,6 +100,24 @@ public class EncounterHistoryTests
     }
 
     [Fact]
+    public void SavedEncounterKeepsDutyStartDateAndDurationAfterLateUpdates()
+    {
+        using var folder = new TestFolder();
+        var history = new EncounterHistory(folder.Path, ex => throw ex);
+        var recorder = new EncounterRecorder(history);
+        var dutyDate = new DateTimeOffset(2026, 12, 4, 5, 0, 0, TimeSpan.Zero);
+        recorder.Record(1, "Player", 100, 0, 10, recordedAt: dutyDate);
+        recorder.Record(1, "Player", 50, 0, 14, recordedAt: dutyDate.AddSeconds(4));
+        recorder.SaveCurrent();
+        recorder.Record(1, "Player", 25, 0, 15, recordedAt: dutyDate.AddSeconds(5));
+
+        var encounter = new EncounterHistory(folder.Path, ex => throw ex).Encounters[0];
+        Assert.Equal(dutyDate, encounter.StartedAt);
+        Assert.Equal(5, encounter.Duration);
+        Assert.Equal(175, encounter.Combatants[0].Damage);
+    }
+
+    [Fact]
     public void OlderHistoryFallsBackToCurrentCharacterName()
     {
         using var folder = new TestFolder();

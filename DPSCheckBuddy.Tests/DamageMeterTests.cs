@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using DPSCheckBuddy;
 using Xunit;
@@ -16,6 +17,18 @@ public class DamageMeterTests
         Assert.Equal(new long[] { 500, 20 }, meter.Entries.Select(e => e.Healing));
         Assert.True(meter.Active(20));
         Assert.False(meter.Active(29));
+    }
+
+    [Fact]
+    public void TracksDutyStartDateAndDuration()
+    {
+        var meter = new DamageMeter();
+        var dutyDate = new DateTimeOffset(2026, 12, 4, 5, 0, 0, TimeSpan.Zero);
+        meter.Add(1, "First", 100, 0, 10, recordedAt: dutyDate);
+        meter.Add(1, "First", 50, 0, 14, recordedAt: dutyDate.AddSeconds(4));
+
+        Assert.Equal(dutyDate, meter.StartedAt);
+        Assert.Equal(4, meter.Duration);
     }
 
     [Fact]
