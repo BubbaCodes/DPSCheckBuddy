@@ -33,6 +33,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
     [PluginService] private static IPartyList Party { get; set; } = null!;
     [PluginService] private static ICondition Condition { get; set; } = null!;
     [PluginService] private static IClientState ClientState { get; set; } = null!;
+    [PluginService] private static IDutyState DutyState { get; set; } = null!;
     [PluginService] internal static ITextureProvider Textures { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
@@ -42,7 +43,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
         uint arg4, uint arg5, uint arg6, uint arg7, uint arg8, GameObjectId target, byte isRecorded);
     private readonly ConcurrentQueue<CombatEvent> pending = new();
     private readonly CaptureGate capture = new();
-    private readonly DutyEntry dutyEntry = new();
+    private readonly DutyEntry dutyEntry;
     private readonly WindowSystem windows = new("DPSCheckBuddy");
     private readonly MeterWindow window;
     private Hook<ReceiveDelegate>? hook;
@@ -55,6 +56,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
     public Plugin()
     {
         config = Interface.GetPluginConfig() as Configuration ?? new Configuration();
+        dutyEntry = new DutyEntry(ClientState.IsLoggedIn && DutyState.ContentFinderCondition.RowId != 0);
         if (config.EncounterGapSeconds <= 0)
         {
             Log.Warning("Invalid encounter gap in configuration; resetting it to 15 seconds.");
@@ -207,8 +209,11 @@ public sealed unsafe class Plugin : IDalamudPlugin
 
     private void Update(IFramework framework)
     {
-        if (dutyEntry.Consume(config.OpenOnDutyEntry))
+        var dutyTransition = dutyEntry.Consume();
+        if (dutyTransition == DutyTransition.Entered && config.OpenOnDutyEntry)
             window.IsOpen = true;
+        else if (dutyTransition == DutyTransition.Exited && config.CloseOnDutyExit)
+            window.IsOpen = false;
 
         var token = capture.Snapshot;
         if (displayedGeneration != token)
@@ -355,6 +360,12 @@ internal sealed class MeterWindow : Window
             if (ImGui.Checkbox("Open window when entering a duty", ref openOnDutyEntry))
             {
                 config.OpenOnDutyEntry = openOnDutyEntry;
+                save();
+            }
+            var closeOnDutyExit = config.CloseOnDutyExit;
+            if (ImGui.Checkbox("Close window when leaving a duty", ref closeOnDutyExit))
+            {
+                config.CloseOnDutyExit = closeOnDutyExit;
                 save();
             }
             var includePets = config.IncludePets;
