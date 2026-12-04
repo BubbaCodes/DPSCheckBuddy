@@ -1,8 +1,9 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.1.5</Version>
+    <Version>0.1.6</Version>
     <Author>BubbaCodes</Author>
     <Name>DPS Check Buddy</Name>
+    <IconUrl>https://raw.githubusercontent.com/BubbaCodes/DPSCheckBuddy/main/icon.png</IconUrl>
     <Punchline>A local, standalone combat damage meter.</Punchline>
     <Description>Track party damage and healing in a Dalamud window.</Description>
     <Tags>combat;dps;utility</Tags>

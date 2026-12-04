@@ -58,6 +58,9 @@ jobs:
               $repository[0].DalamudApiLevel -ne $manifest.DalamudApiLevel) {
             throw 'repo.json version or API level does not match the packaged plugin.'
           }
+          if ([string]::IsNullOrWhiteSpace($manifest.IconUrl) -or $manifest.IconUrl -ne $repository[0].IconUrl) {
+            throw 'Packaged plugin IconUrl is missing or does not match repo.json.'
+          }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $packagePath))
           try {

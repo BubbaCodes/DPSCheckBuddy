@@ -5,7 +5,7 @@
     "Description": "Track party and alliance damage and healing in a Dalamud window.",
     "Punchline": "A local, standalone PvE combat meter.",
     "InternalName": "DPSCheckBuddy",
-    "AssemblyVersion": "0.1.5.0",
+    "AssemblyVersion": "0.1.6.0",
     "IconUrl": "https://raw.githubusercontent.com/BubbaCodes/DPSCheckBuddy/main/icon.png",
     "RepoUrl": "https://github.com/BubbaCodes/DPSCheckBuddy",
     "ApplicableVersion": "any",
