@@ -104,6 +104,8 @@ internal sealed class EncounterRecorder(EncounterHistory history)
     private string? dutyName;
     private EncounterEnemy? boss;
     public DamageMeter Meter { get; } = new();
+    public string? DutyName => dutyName;
+    public string? BossName => boss?.Name;
 
     public void Record(uint actor, string name, long damage, long healing, double at,
         uint jobId = 0, string jobAbbreviation = "", bool isLocalPlayer = false,

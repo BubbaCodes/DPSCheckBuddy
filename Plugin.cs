@@ -449,6 +449,11 @@ internal sealed class MeterWindow : Window
     {
         var now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
         ImGui.TextUnformatted(Meter.Active(now) ? "Encounter: active" : "Encounter: ended / waiting");
+        if (Meter.HasEntries)
+        {
+            ImGui.TextUnformatted($"Duty: {Recorder.DutyName ?? "Unknown duty"}");
+            ImGui.TextUnformatted($"Boss/enemy: {Recorder.BossName ?? "Unknown"}");
+        }
         ImGui.TextUnformatted($"Duration: {Meter.Duration:F1}s (first to last recorded event)");
         if (ImGui.Button("Reset encounter"))
             ResetEncounter();

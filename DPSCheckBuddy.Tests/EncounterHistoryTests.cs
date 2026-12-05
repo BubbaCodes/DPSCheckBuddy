@@ -108,6 +108,7 @@ public class EncounterHistoryTests
         var dutyDate = new DateTimeOffset(2026, 12, 4, 5, 0, 0, TimeSpan.Zero);
         recorder.Record(1, "Player", 100, 0, 10, recordedAt: dutyDate);
         recorder.Record(1, "Player", 50, 0, 14, recordedAt: dutyDate.AddSeconds(4), currentDutyName: "Example Duty");
+        Assert.Equal("Example Duty", recorder.DutyName);
         recorder.SaveCurrent();
         recorder.Record(1, "Player", 25, 0, 15, recordedAt: dutyDate.AddSeconds(5), currentDutyName: "Other Duty");
 
@@ -145,9 +146,11 @@ public class EncounterHistoryTests
         recorder.Record(1, "Player", 100, 0, 0, enemy: new EncounterEnemy("Add", 1000));
         recorder.Record(1, "Player", 0, 100, 1, enemy: new EncounterEnemy("Friendly", 10000));
         recorder.Record(1, "Player", 100, 0, 2, enemy: new EncounterEnemy("Boss", 5000));
+        Assert.Equal("Boss", recorder.BossName);
         recorder.SaveCurrent();
         recorder.Record(1, "Player", 100, 0, 3, enemy: new EncounterEnemy("Another add", 2000));
         recorder.Record(1, "Player", 100, 0, 4, enemy: new EncounterEnemy("Final boss", 8000));
+        Assert.Equal("Final boss", recorder.BossName);
 
         var encounter = new EncounterHistory(folder.Path, ex => throw ex).Encounters[0];
         Assert.Equal("Final boss", encounter.BossName);
@@ -161,12 +164,16 @@ public class EncounterHistoryTests
         using var folder = new TestFolder();
         var history = new EncounterHistory(folder.Path, ex => throw ex);
         var recorder = new EncounterRecorder(history);
-        recorder.Record(1, "Player", 100, 0, 0, enemy: new EncounterEnemy("First", 1000));
+        recorder.Record(1, "Player", 100, 0, 0, currentDutyName: "First duty", enemy: new EncounterEnemy("First", 1000));
         recorder.Record(1, "Player", 100, 0, 15, enemy: new EncounterEnemy("", 10000));
+        Assert.Null(recorder.DutyName);
+        Assert.Null(recorder.BossName);
         recorder.Record(1, "Player", 100, 0, 16, enemy: new EncounterEnemy("No HP", 0));
         recorder.Reset();
-        recorder.Record(1, "Player", 100, 0, 17, enemy: new EncounterEnemy("Second", 10));
+        recorder.Record(1, "Player", 100, 0, 17, currentDutyName: "Second duty", enemy: new EncounterEnemy("Second", 10));
         recorder.Reset();
+        Assert.Null(recorder.DutyName);
+        Assert.Null(recorder.BossName);
 
         var encounters = new EncounterHistory(folder.Path, ex => throw ex).Encounters;
         Assert.Equal("Second", encounters[0].BossName);
