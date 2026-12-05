@@ -20,6 +20,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using FFXIVClientStructs.FFXIV.Client.Network;
 using Lumina.Excel;
+using BattleNpcSubKind = Dalamud.Game.ClientState.Objects.Enums.BattleNpcSubKind;
 
 namespace DPSCheckBuddy;
 
@@ -148,18 +149,24 @@ public sealed unsafe class Plugin : IDalamudPlugin
             {
                 long total = 0;
                 long healing = 0;
+                List<uint>? damageTargets = null;
                 for (var t = 0; t < header->NumTargets; t++)
                 {
+                    long targetDamage = 0;
                     var entries = effects[t].Effects;
                     for (var i = 0; i < entries.Length; i++)
                     {
                         var effect = entries[i];
-                        total += DamageEffect.Amount(effect.Type, effect.Param3, effect.Param4, effect.Value);
+                        targetDamage += DamageEffect.Amount(effect.Type, effect.Param3, effect.Param4, effect.Value);
                         healing += DamageEffect.Healing(effect.Type, effect.Param3, effect.Param4, effect.Value);
                     }
+                    total += targetDamage;
+                    if (targetDamage > 0 && targets != null && targets[t].Type == 0)
+                        (damageTargets ??= new List<uint>()).Add(targets[t].ObjectId);
                 }
                 if (total > 0 || healing > 0)
-                    Enqueue(new CombatEvent(caster, 0, total, healing, false, Now(), DateTimeOffset.UtcNow, token));
+                    Enqueue(new CombatEvent(caster, 0, total, healing, false, Now(), DateTimeOffset.UtcNow, token,
+                        damageTargets?.ToArray()));
             }
         }
         catch (Exception ex)
@@ -269,14 +276,39 @@ public sealed unsafe class Plugin : IDalamudPlugin
             if (players.TryGetValue(item.Actor, out var player))
                 window.Recorder.Record(item.Actor, player.Name, item.Damage,
                     Condition[ConditionFlag.InCombat] ? item.Healing : 0, item.At,
-                    player.JobId, player.JobAbbreviation, item.Actor == localPlayer?.EntityId, item.RecordedAt, dutyName);
+                    player.JobId, player.JobAbbreviation, item.Actor == localPlayer?.EntityId, item.RecordedAt, dutyName,
+                    FindEncounterEnemy(item));
             else if (config.IncludePets && Objects.SearchByEntityId(item.Actor) is IBattleNpc pet &&
                      players.TryGetValue(pet.OwnerId, out var owner))
                 window.Recorder.Record(item.Actor, $"{pet.Name.TextValue} ({owner.Name})", item.Damage,
                     Condition[ConditionFlag.InCombat] ? item.Healing : 0, item.At, recordedAt: item.RecordedAt,
-                    currentDutyName: dutyName);
+                    currentDutyName: dutyName, enemy: FindEncounterEnemy(item));
         }
         window.SaveIfExpired(Now());
+    }
+
+    private static EncounterEnemy? FindEncounterEnemy(CombatEvent item)
+    {
+        if (item.Damage <= 0)
+            return null;
+        EncounterEnemy? best = null;
+        if (item.DamageTargets != null)
+        {
+            foreach (var target in item.DamageTargets)
+                best = PickEncounterEnemy(best, target);
+        }
+        else if (item.Target != 0)
+            best = PickEncounterEnemy(best, item.Target);
+        return best;
+    }
+
+    private static EncounterEnemy? PickEncounterEnemy(EncounterEnemy? best, uint target)
+    {
+        if (Objects.SearchByEntityId(target) is IBattleNpc npc &&
+            npc.BattleNpcKind == BattleNpcSubKind.Combatant && npc.MaxHp > 0 &&
+            !string.IsNullOrWhiteSpace(npc.Name.TextValue) && (best == null || npc.MaxHp > best.Value.MaxHp))
+            return new EncounterEnemy(npc.Name.TextValue, npc.MaxHp);
+        return best;
     }
 
     private static PlayerDetails GetPlayerDetails(string name, RowRef<Lumina.Excel.Sheets.ClassJob> job) =>
@@ -303,7 +335,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
     }
 
     private readonly record struct CombatEvent(uint Actor, uint Target, long Damage, long Healing, bool Combined,
-        double At, DateTimeOffset RecordedAt, int CaptureToken);
+        double At, DateTimeOffset RecordedAt, int CaptureToken, uint[]? DamageTargets = null);
     private readonly record struct PlayerDetails(string Name, uint JobId, string JobAbbreviation);
 }
 
@@ -485,7 +517,8 @@ internal sealed class MeterWindow : Window
             ImGui.PushID(i);
             var dutyDate = (encounter.StartedAt ?? encounter.SavedAt).LocalDateTime;
             var dutyName = string.IsNullOrWhiteSpace(encounter.DutyName) ? "Unknown duty" : encounter.DutyName;
-            if (ImGui.TreeNode($"{dutyName} | Date: {dutyDate:g} | Duration: {encounter.Duration:F1}s"))
+            var bossName = string.IsNullOrWhiteSpace(encounter.BossName) ? "Unknown" : encounter.BossName;
+            if (ImGui.TreeNode($"{dutyName} | Boss/enemy: {bossName} | Date: {dutyDate:g} | Duration: {encounter.Duration:F1}s"))
             {
                 if (ImGui.BeginTable("saved-combatants", 5, ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.RowBg))
                 {

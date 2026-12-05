@@ -137,6 +137,44 @@ public class EncounterHistoryTests
     }
 
     [Fact]
+    public void SavesHighestHpDamagedEnemyAndUpdatesArchivedEncounter()
+    {
+        using var folder = new TestFolder();
+        var history = new EncounterHistory(folder.Path, ex => throw ex);
+        var recorder = new EncounterRecorder(history);
+        recorder.Record(1, "Player", 100, 0, 0, enemy: new EncounterEnemy("Add", 1000));
+        recorder.Record(1, "Player", 0, 100, 1, enemy: new EncounterEnemy("Friendly", 10000));
+        recorder.Record(1, "Player", 100, 0, 2, enemy: new EncounterEnemy("Boss", 5000));
+        recorder.SaveCurrent();
+        recorder.Record(1, "Player", 100, 0, 3, enemy: new EncounterEnemy("Another add", 2000));
+        recorder.Record(1, "Player", 100, 0, 4, enemy: new EncounterEnemy("Final boss", 8000));
+
+        var encounter = new EncounterHistory(folder.Path, ex => throw ex).Encounters[0];
+        Assert.Equal("Final boss", encounter.BossName);
+        Assert.Equal(400, encounter.Combatants[0].Damage);
+        Assert.Equal(100, encounter.Combatants[0].Healing);
+    }
+
+    [Fact]
+    public void EnemyNameDoesNotCarryOverAcrossEncounterSplitsOrReset()
+    {
+        using var folder = new TestFolder();
+        var history = new EncounterHistory(folder.Path, ex => throw ex);
+        var recorder = new EncounterRecorder(history);
+        recorder.Record(1, "Player", 100, 0, 0, enemy: new EncounterEnemy("First", 1000));
+        recorder.Record(1, "Player", 100, 0, 15, enemy: new EncounterEnemy("", 10000));
+        recorder.Record(1, "Player", 100, 0, 16, enemy: new EncounterEnemy("No HP", 0));
+        recorder.Reset();
+        recorder.Record(1, "Player", 100, 0, 17, enemy: new EncounterEnemy("Second", 10));
+        recorder.Reset();
+
+        var encounters = new EncounterHistory(folder.Path, ex => throw ex).Encounters;
+        Assert.Equal("Second", encounters[0].BossName);
+        Assert.Null(encounters[1].BossName);
+        Assert.Equal("First", encounters[2].BossName);
+    }
+
+    [Fact]
     public void OlderHistoryFallsBackToCurrentCharacterName()
     {
         using var folder = new TestFolder();
@@ -147,9 +185,22 @@ public class EncounterHistoryTests
 
         Assert.Null(encounter.DutyName);
         Assert.Null(encounter.StartedAt);
+        Assert.Null(encounter.BossName);
         Assert.True(actor.IsCurrentOrRecordedPlayer("Player"));
         Assert.False(actor.IsCurrentOrRecordedPlayer("Someone Else"));
         Assert.False(actor.IsCurrentOrRecordedPlayer(null));
+    }
+
+    [Fact]
+    public void HistoryWithDutyNameButWithoutBossNameLoads()
+    {
+        using var folder = new TestFolder();
+        File.WriteAllText(folder.Path,
+            """[{"SavedAt":"2026-01-01T00:00:00+00:00","StartedAt":"2026-01-01T00:00:00+00:00","DutyName":"Example Duty","Duration":2,"Combatants":[],"UnattributedDamage":0,"UnattributedHealing":0}]""");
+
+        var encounter = new EncounterHistory(folder.Path, ex => throw ex).Encounters[0];
+        Assert.Equal("Example Duty", encounter.DutyName);
+        Assert.Null(encounter.BossName);
     }
 
     [Fact]

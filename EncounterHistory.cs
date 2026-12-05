@@ -14,7 +14,10 @@ internal sealed record SavedCombatant(string Name, uint JobId, string JobAbbrevi
 }
 
 internal sealed record SavedEncounter(DateTimeOffset SavedAt, double Duration, List<SavedCombatant> Combatants,
-    long UnattributedDamage, long UnattributedHealing, DateTimeOffset? StartedAt = null, string? DutyName = null);
+    long UnattributedDamage, long UnattributedHealing, DateTimeOffset? StartedAt = null, string? DutyName = null,
+    string? BossName = null);
+
+internal readonly record struct EncounterEnemy(string Name, uint MaxHp);
 
 internal sealed class EncounterHistory
 {
@@ -99,11 +102,12 @@ internal sealed class EncounterRecorder(EncounterHistory history)
 {
     private bool archived;
     private string? dutyName;
+    private EncounterEnemy? boss;
     public DamageMeter Meter { get; } = new();
 
     public void Record(uint actor, string name, long damage, long healing, double at,
         uint jobId = 0, string jobAbbreviation = "", bool isLocalPlayer = false,
-        DateTimeOffset? recordedAt = null, string? currentDutyName = null)
+        DateTimeOffset? recordedAt = null, string? currentDutyName = null, EncounterEnemy? enemy = null)
     {
         if (damage <= 0 && healing <= 0)
             return;
@@ -112,9 +116,13 @@ internal sealed class EncounterRecorder(EncounterHistory history)
         {
             SaveCurrent();
             dutyName = null;
+            boss = null;
         }
         if (dutyName == null && !string.IsNullOrWhiteSpace(currentDutyName))
             dutyName = currentDutyName;
+        if (damage > 0 && enemy is { MaxHp: > 0 } candidate && !string.IsNullOrWhiteSpace(candidate.Name) &&
+            (boss == null || candidate.MaxHp > boss.Value.MaxHp))
+            boss = candidate;
         Meter.Add(actor, name, damage, healing, at, jobId, jobAbbreviation, isLocalPlayer, recordedAt);
         if (newEncounter)
             archived = false;
@@ -148,7 +156,7 @@ internal sealed class EncounterRecorder(EncounterHistory history)
         Meter.Entries.Select(entry =>
             new SavedCombatant(entry.Name, entry.JobId, entry.JobAbbreviation, entry.Damage, entry.Healing,
                 entry.IsLocalPlayer)).ToList(),
-        Meter.UnattributedDamage, Meter.UnattributedHealing, Meter.StartedAt, dutyName);
+        Meter.UnattributedDamage, Meter.UnattributedHealing, Meter.StartedAt, dutyName, boss?.Name);
 
     private void UpdateArchivedEncounter() => history.ReplaceLatest(Snapshot());
 
@@ -158,5 +166,6 @@ internal sealed class EncounterRecorder(EncounterHistory history)
         Meter.Reset();
         archived = false;
         dutyName = null;
+        boss = null;
     }
 }
