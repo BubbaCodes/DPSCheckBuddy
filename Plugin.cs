@@ -252,6 +252,8 @@ public sealed unsafe class Plugin : IDalamudPlugin
             }
         }
 
+        var duty = DutyState.ContentFinderCondition;
+        var dutyName = duty.RowId != 0 && duty.IsValid ? duty.Value.Name.ToString() : null;
         while (pending.TryDequeue(out var item))
         {
             Interlocked.Decrement(ref queued);
@@ -267,11 +269,12 @@ public sealed unsafe class Plugin : IDalamudPlugin
             if (players.TryGetValue(item.Actor, out var player))
                 window.Recorder.Record(item.Actor, player.Name, item.Damage,
                     Condition[ConditionFlag.InCombat] ? item.Healing : 0, item.At,
-                    player.JobId, player.JobAbbreviation, item.Actor == localPlayer?.EntityId, item.RecordedAt);
+                    player.JobId, player.JobAbbreviation, item.Actor == localPlayer?.EntityId, item.RecordedAt, dutyName);
             else if (config.IncludePets && Objects.SearchByEntityId(item.Actor) is IBattleNpc pet &&
                      players.TryGetValue(pet.OwnerId, out var owner))
                 window.Recorder.Record(item.Actor, $"{pet.Name.TextValue} ({owner.Name})", item.Damage,
-                    Condition[ConditionFlag.InCombat] ? item.Healing : 0, item.At, recordedAt: item.RecordedAt);
+                    Condition[ConditionFlag.InCombat] ? item.Healing : 0, item.At, recordedAt: item.RecordedAt,
+                    currentDutyName: dutyName);
         }
         window.SaveIfExpired(Now());
     }
@@ -481,7 +484,8 @@ internal sealed class MeterWindow : Window
             var encounter = history.Encounters[i];
             ImGui.PushID(i);
             var dutyDate = (encounter.StartedAt ?? encounter.SavedAt).LocalDateTime;
-            if (ImGui.TreeNode($"Duty date: {dutyDate:g} | Duration: {encounter.Duration:F1}s"))
+            var dutyName = string.IsNullOrWhiteSpace(encounter.DutyName) ? "Unknown duty" : encounter.DutyName;
+            if (ImGui.TreeNode($"{dutyName} | Date: {dutyDate:g} | Duration: {encounter.Duration:F1}s"))
             {
                 if (ImGui.BeginTable("saved-combatants", 5, ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.RowBg))
                 {

@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.1.9</Version>
+    <Version>0.1.10</Version>
     <Author>BubbaCodes</Author>
     <Name>DPS Check Buddy</Name>
     <IconUrl>https://raw.githubusercontent.com/BubbaCodes/DPSCheckBuddy/main/icon.png</IconUrl>

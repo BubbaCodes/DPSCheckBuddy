@@ -107,14 +107,33 @@ public class EncounterHistoryTests
         var recorder = new EncounterRecorder(history);
         var dutyDate = new DateTimeOffset(2026, 12, 4, 5, 0, 0, TimeSpan.Zero);
         recorder.Record(1, "Player", 100, 0, 10, recordedAt: dutyDate);
-        recorder.Record(1, "Player", 50, 0, 14, recordedAt: dutyDate.AddSeconds(4));
+        recorder.Record(1, "Player", 50, 0, 14, recordedAt: dutyDate.AddSeconds(4), currentDutyName: "Example Duty");
         recorder.SaveCurrent();
-        recorder.Record(1, "Player", 25, 0, 15, recordedAt: dutyDate.AddSeconds(5));
+        recorder.Record(1, "Player", 25, 0, 15, recordedAt: dutyDate.AddSeconds(5), currentDutyName: "Other Duty");
 
         var encounter = new EncounterHistory(folder.Path, ex => throw ex).Encounters[0];
         Assert.Equal(dutyDate, encounter.StartedAt);
         Assert.Equal(5, encounter.Duration);
+        Assert.Equal("Example Duty", encounter.DutyName);
         Assert.Equal(175, encounter.Combatants[0].Damage);
+    }
+
+    [Fact]
+    public void DutyNameDoesNotCarryOverToTheNextEncounterOrAfterReset()
+    {
+        using var folder = new TestFolder();
+        var history = new EncounterHistory(folder.Path, ex => throw ex);
+        var recorder = new EncounterRecorder(history);
+        recorder.Record(1, "Player", 100, 0, 0, currentDutyName: "First Duty");
+        recorder.Record(1, "Player", 100, 0, 15);
+        recorder.Reset();
+        recorder.Record(1, "Player", 100, 0, 16, currentDutyName: "Second Duty");
+        recorder.Reset();
+
+        var encounters = new EncounterHistory(folder.Path, ex => throw ex).Encounters;
+        Assert.Equal("Second Duty", encounters[0].DutyName);
+        Assert.Null(encounters[1].DutyName);
+        Assert.Equal("First Duty", encounters[2].DutyName);
     }
 
     [Fact]
@@ -123,8 +142,11 @@ public class EncounterHistoryTests
         using var folder = new TestFolder();
         File.WriteAllText(folder.Path,
             """[{"SavedAt":"2026-01-01T00:00:00+00:00","Duration":1,"Combatants":[{"Name":"Player","JobId":19,"JobAbbreviation":"PLD","Damage":100,"Healing":0}],"UnattributedDamage":0,"UnattributedHealing":0}]""");
-        var actor = new EncounterHistory(folder.Path, ex => throw ex).Encounters[0].Combatants[0];
+        var encounter = new EncounterHistory(folder.Path, ex => throw ex).Encounters[0];
+        var actor = encounter.Combatants[0];
 
+        Assert.Null(encounter.DutyName);
+        Assert.Null(encounter.StartedAt);
         Assert.True(actor.IsCurrentOrRecordedPlayer("Player"));
         Assert.False(actor.IsCurrentOrRecordedPlayer("Someone Else"));
         Assert.False(actor.IsCurrentOrRecordedPlayer(null));
