@@ -15,14 +15,18 @@ internal sealed class DutyEntry
 
     public DutyEntry(bool inDuty = false) => this.inDuty = inDuty;
 
-    public void OnZoneInit(uint contentFinderConditionId)
+    // ContentType row IDs for combat duties; unknown categories do not auto-open.
+    public static bool IsBattleDuty(uint contentType, bool isPvp) =>
+        !isPvp && contentType is 2 or 3 or 4 or 5 or 7 or 9 or 20 or 21 or 26 or 27 or 28 or 29 or 30 or 37 or 38;
+
+    public void OnZoneInit(uint contentFinderConditionId, bool isBattleDuty = false)
     {
         lock (sync)
         {
             if (contentFinderConditionId != 0)
             {
                 inDuty = true;
-                pending = DutyTransition.Entered;
+                pending = isBattleDuty ? DutyTransition.Entered : DutyTransition.None;
             }
             else if (inDuty)
             {

@@ -35,6 +35,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
     [PluginService] private static ICondition Condition { get; set; } = null!;
     [PluginService] private static IClientState ClientState { get; set; } = null!;
     [PluginService] private static IDutyState DutyState { get; set; } = null!;
+    [PluginService] private static IDataManager Data { get; set; } = null!;
     [PluginService] internal static ITextureProvider Textures { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
@@ -50,6 +51,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
     private Hook<ReceiveDelegate>? hook;
     private Hook<ActorControlDelegate>? periodicHook;
     private readonly Configuration config;
+    private readonly Dictionary<uint, string?> actionNames = new();
     private int queued;
     private int dropped;
     private int displayedGeneration = -1;
@@ -126,7 +128,10 @@ public sealed unsafe class Plugin : IDalamudPlugin
     private void OnZoneInit(ZoneInitEventArgs args)
     {
         var territory = args.TerritoryType;
-        dutyEntry.OnZoneInit(args.ContentFinderCondition.RowId);
+        var duty = args.ContentFinderCondition;
+        var isBattleDuty = duty.RowId != 0 && duty.IsValid && territory.IsValid &&
+                           DutyEntry.IsBattleDuty(duty.Value.ContentType.RowId, duty.Value.PvP || territory.Value.IsPvpZone);
+        dutyEntry.OnZoneInit(duty.RowId, isBattleDuty);
         capture.Transition(!territory.IsValid ? CaptureMode.Unknown
             : territory.Value.IsPvpZone ? CaptureMode.Pvp : CaptureMode.Pve);
     }
@@ -166,7 +171,7 @@ public sealed unsafe class Plugin : IDalamudPlugin
                 }
                 if (total > 0 || healing > 0)
                     Enqueue(new CombatEvent(caster, 0, total, healing, false, Now(), DateTimeOffset.UtcNow, token,
-                        damageTargets?.ToArray()));
+                        damageTargets?.ToArray(), header->ActionType == 1 ? header->SpellId : 0u));
             }
         }
         catch (Exception ex)
@@ -185,9 +190,14 @@ public sealed unsafe class Plugin : IDalamudPlugin
         try
         {
             var token = capture.Snapshot;
-            if (capture.Accepts(token) && arg2 > 0 && (category == 0x605 || category == 0x604))
-                Enqueue(new CombatEvent(arg3, entity, category == 0x605 ? arg2 : 0,
-                    category == 0x604 ? arg2 : 0, arg1 == 0, Now(), DateTimeOffset.UtcNow, token));
+            if (capture.Accepts(token))
+            {
+                if (category == 0x6)
+                    Enqueue(new CombatEvent(0, entity, 0, 0, false, Now(), DateTimeOffset.UtcNow, token, IsDeath: true));
+                else if (arg2 > 0 && (category == 0x605 || category == 0x604))
+                    Enqueue(new CombatEvent(arg3, entity, category == 0x605 ? arg2 : 0,
+                        category == 0x604 ? arg2 : 0, arg1 == 0, Now(), DateTimeOffset.UtcNow, token));
+            }
         }
         catch (Exception ex)
         {
@@ -266,6 +276,26 @@ public sealed unsafe class Plugin : IDalamudPlugin
             Interlocked.Decrement(ref queued);
             if (!capture.Accepts(item.CaptureToken))
                 continue;
+            if (item.IsDeath)
+            {
+                if (players.TryGetValue(item.Target, out var deceased))
+                    window.Recorder.RecordDeath(item.Target, deceased.Name, item.At, deceased.JobId,
+                        deceased.JobAbbreviation, item.Target == localPlayer?.EntityId, item.RecordedAt, dutyName);
+                continue;
+            }
+            if (item.Damage > 0)
+            {
+                if (item.DamageTargets != null)
+                {
+                    foreach (var target in item.DamageTargets)
+                    {
+                        if (players.ContainsKey(target))
+                            window.Recorder.RecordIncomingDamage(target, item.At, GetEnemyActionName(item));
+                    }
+                }
+                else if (item.Target != 0 && players.ContainsKey(item.Target))
+                    window.Recorder.RecordIncomingDamage(item.Target, item.At, null);
+            }
             if (item.Combined)
             {
                 if (Condition[ConditionFlag.InCombat] &&
@@ -285,6 +315,22 @@ public sealed unsafe class Plugin : IDalamudPlugin
                     currentDutyName: dutyName, enemy: FindEncounterEnemy(item));
         }
         window.SaveIfExpired(Now());
+    }
+
+    private string? GetEnemyActionName(CombatEvent item)
+    {
+        if (item.ActionId == 0 || Objects.SearchByEntityId(item.Actor) is not IBattleNpc npc ||
+            npc.BattleNpcKind != BattleNpcSubKind.Combatant)
+            return null;
+        if (!actionNames.TryGetValue(item.ActionId, out var name))
+        {
+            var row = Data.GetExcelSheet<Lumina.Excel.Sheets.Action>().GetRowOrDefault(item.ActionId);
+            name = row?.Name.ToString();
+            if (string.IsNullOrWhiteSpace(name))
+                name = null;
+            actionNames[item.ActionId] = name;
+        }
+        return name;
     }
 
     private static EncounterEnemy? FindEncounterEnemy(CombatEvent item)
@@ -335,7 +381,8 @@ public sealed unsafe class Plugin : IDalamudPlugin
     }
 
     private readonly record struct CombatEvent(uint Actor, uint Target, long Damage, long Healing, bool Combined,
-        double At, DateTimeOffset RecordedAt, int CaptureToken, uint[]? DamageTargets = null);
+        double At, DateTimeOffset RecordedAt, int CaptureToken, uint[]? DamageTargets = null,
+        uint ActionId = 0, bool IsDeath = false);
     private readonly record struct PlayerDetails(string Name, uint JobId, string JobAbbreviation);
 }
 
@@ -392,7 +439,7 @@ internal sealed class MeterWindow : Window
         if (ImGui.CollapsingHeader("Settings"))
         {
             var openOnDutyEntry = config.OpenOnDutyEntry;
-            if (ImGui.Checkbox("Open window when entering a duty", ref openOnDutyEntry))
+            if (ImGui.Checkbox("Open window when entering a PvE battle duty", ref openOnDutyEntry))
             {
                 config.OpenOnDutyEntry = openOnDutyEntry;
                 save();
@@ -455,6 +502,7 @@ internal sealed class MeterWindow : Window
             ImGui.TextUnformatted($"Boss/enemy: {Recorder.BossName ?? "Unknown"}");
         }
         ImGui.TextUnformatted($"Duration: {Meter.Duration:F1}s (first to last recorded event)");
+        DrawDeaths(Recorder.Deaths);
         if (ImGui.Button("Reset encounter"))
             ResetEncounter();
         if (ImGui.BeginTable("damage", 5, ImGuiTableFlags.BordersInnerV))
@@ -525,6 +573,7 @@ internal sealed class MeterWindow : Window
             var bossName = string.IsNullOrWhiteSpace(encounter.BossName) ? "Unknown" : encounter.BossName;
             if (ImGui.TreeNode($"{dutyName} | Boss/enemy: {bossName} | Date: {dutyDate:g} | Duration: {encounter.Duration:F1}s"))
             {
+                DrawDeaths(encounter.Deaths);
                 if (ImGui.BeginTable("saved-combatants", 5, ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.RowBg))
                 {
                     ImGui.TableSetupColumn("Player");
@@ -575,6 +624,18 @@ internal sealed class MeterWindow : Window
             }
             ImGui.PopID();
         }
+    }
+
+    private static void DrawDeaths(IReadOnlyList<SavedDeath>? deaths)
+    {
+        if (deaths == null)
+        {
+            ImGui.TextUnformatted("Deaths: unavailable for this saved encounter");
+            return;
+        }
+        ImGui.TextUnformatted($"Deaths: {deaths.Count}");
+        foreach (var death in deaths)
+            ImGui.TextUnformatted($"{death.PlayerName} - last damage (possible cause): {death.LastDamageAction ?? "Unknown"}");
     }
 
     private void DrawJobIcon(DamageMeter.Entry entry)

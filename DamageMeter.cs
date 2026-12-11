@@ -32,6 +32,18 @@ internal sealed class DamageMeter
     {
         if (damage <= 0 && healing <= 0)
             return;
+        var entry = GetEntry(actor, name, at, jobId, jobAbbreviation, isLocalPlayer, recordedAt);
+        entry.Damage += damage;
+        entry.Healing += healing;
+    }
+
+    public void AddDeath(uint actor, string name, double at, uint jobId, string jobAbbreviation,
+        bool isLocalPlayer, DateTimeOffset recordedAt) =>
+        GetEntry(actor, name, at, jobId, jobAbbreviation, isLocalPlayer, recordedAt);
+
+    private Entry GetEntry(uint actor, string name, double at, uint jobId, string jobAbbreviation,
+        bool isLocalPlayer, DateTimeOffset? recordedAt)
+    {
         if (!started.HasValue || at - last >= EncounterGapSeconds)
         {
             Reset();
@@ -48,8 +60,7 @@ internal sealed class DamageMeter
             entry.JobId = jobId;
             entry.JobAbbreviation = jobAbbreviation;
         }
-        entry.Damage += damage;
-        entry.Healing += healing;
+        return entry;
     }
 
     public void AddUnattributed(long damage, long healing, double at)

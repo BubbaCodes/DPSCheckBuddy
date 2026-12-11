@@ -208,6 +208,69 @@ public class EncounterHistoryTests
         var encounter = new EncounterHistory(folder.Path, ex => throw ex).Encounters[0];
         Assert.Equal("Example Duty", encounter.DutyName);
         Assert.Null(encounter.BossName);
+        Assert.Null(encounter.Deaths);
+    }
+
+    [Fact]
+    public void DeathsAndRecentPossibleCausesAreSavedAndUpdatedAfterArchiving()
+    {
+        using var folder = new TestFolder();
+        var history = new EncounterHistory(folder.Path, ex => throw ex);
+        var recorder = new EncounterRecorder(history);
+        var time = DateTimeOffset.UtcNow;
+        recorder.Record(1, "Player", 100, 0, 0);
+        recorder.RecordIncomingDamage(1, 1, "Enemy attack");
+        recorder.SaveCurrent();
+        recorder.RecordDeath(1, "Player", 2, 19, "PLD", true, time, "Duty");
+        recorder.RecordIncomingDamage(1, 3, "Previous attack");
+        recorder.RecordIncomingDamage(1, 4, null);
+        recorder.RecordDeath(1, "Player", 5, 19, "PLD", true, time, "Duty");
+        recorder.RecordIncomingDamage(2, 6, "Old attack");
+        recorder.RecordDeath(2, "Other", 12, 0, "", false, time, "Duty");
+
+        var encounter = new EncounterHistory(folder.Path, ex => throw ex).Encounters[0];
+        Assert.Equal(3, encounter.Deaths!.Count);
+        Assert.Equal("Enemy attack", encounter.Deaths[0].LastDamageAction);
+        Assert.Null(encounter.Deaths[1].LastDamageAction);
+        Assert.Null(encounter.Deaths[2].LastDamageAction);
+        Assert.Equal("Other", encounter.Deaths[2].PlayerName);
+        Assert.Equal(100, encounter.Combatants[0].Damage);
+    }
+
+    [Fact]
+    public void PossibleCauseMustBelongToTheDeceasedAndPrecedeTheDeath()
+    {
+        using var folder = new TestFolder();
+        var recorder = new EncounterRecorder(new EncounterHistory(folder.Path, ex => throw ex));
+        var time = DateTimeOffset.UtcNow;
+        recorder.RecordIncomingDamage(1, 10, "Other player's hit");
+        recorder.RecordIncomingDamage(2, 12, "Later hit");
+        recorder.RecordDeath(2, "Player", 11, 0, "", false, time, null);
+        Assert.Null(recorder.Deaths[0].LastDamageAction);
+    }
+
+    [Fact]
+    public void DeathCanStartAnEncounterAndDoesNotCarryAcrossResetOrGap()
+    {
+        using var folder = new TestFolder();
+        var history = new EncounterHistory(folder.Path, ex => throw ex);
+        var recorder = new EncounterRecorder(history);
+        var time = DateTimeOffset.UtcNow;
+        recorder.RecordIncomingDamage(1, 0, "Opening attack");
+        recorder.RecordDeath(1, "Player", 1, 19, "PLD", true, time, "Duty");
+        Assert.Single(recorder.Deaths);
+        recorder.Record(1, "Player", 100, 0, 16);
+        Assert.Empty(recorder.Deaths);
+        recorder.RecordDeath(1, "Player", 17, 19, "PLD", true, time, "Duty");
+        recorder.Reset();
+        Assert.Empty(recorder.Deaths);
+        recorder.RecordDeath(1, "Player", 18, 19, "PLD", true, time, "Duty");
+        recorder.Reset();
+
+        var encounters = new EncounterHistory(folder.Path, ex => throw ex).Encounters;
+        Assert.Equal("Opening attack", encounters[2].Deaths![0].LastDamageAction);
+        Assert.Null(encounters[1].Deaths![0].LastDamageAction);
+        Assert.Null(encounters[0].Deaths![0].LastDamageAction);
     }
 
     [Fact]
